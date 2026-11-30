@@ -236,6 +236,22 @@ async function poste(token) {
   alice.ev('glUpdateUI()');
   check('libellés GitLab conservés pour un dépôt GitLab', alice.ev('FG()') === 'GitLab');
 
+  // 11) modèle publié sans les vues de saisie (« Nouveau modèle » jusqu'à la v0.17) : elles sont
+  // ajoutées à l'ouverture, enregistrées dans le dépôt, puis plus rien à ajouter
+  CUR = fakeGithub();
+  const claire = await poste('tokC');
+  claire.w.__b = new Uint8Array(fs.readFileSync(moto));
+  await claire.ev(`openBytes(__b,'moto.db')`);
+  claire.ev(`exec("SELECT name FROM sqlite_master WHERE type='view' AND name LIKE 'saisie!_%' ESCAPE '!'").forEach(r=>run('DROP VIEW '+r.name))`);
+  await claire.ev('glSave()');
+  const dora = await poste('tokB');
+  await dora.ev('glOpen()');
+  check('ouverture sans vues : ajoutées, à enregistrer', dora.ev('dirty') === true);
+  await dora.ev('glSave()');
+  check('les vues ajoutées sont enregistrées dans le dépôt', CUR.head().message === 'Modea : vues de saisie ajoutées', CUR.head().message);
+  await dora.ev('glOpen()');
+  check('réouverture : plus rien à enregistrer', dora.ev('dirty') === false);
+
   console.log('\n' + (failures ? 'ECHEC : ' : 'OK : ') + failures + ' test(s) en echec');
   process.exit(failures ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });

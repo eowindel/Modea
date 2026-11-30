@@ -88,6 +88,8 @@ Le socle est un **métamodèle neutre** dans **SQLite** : les tables *décrivent
 
 Les vues `saisie_objet`, `saisie_propriete` et `saisie_relation` (avec triggers `INSTEAD OF`) permettent d'insérer **par nom** : aucun id manipulé à la main. C'est aussi le chemin d'un import automatisé.
 
+Dans l'éditeur, **Importer Excel…** complète le modèle ouvert depuis un classeur `.xlsx` dont les onglets s'appellent `saisie_objet`, `saisie_propriete`, `saisie_applicabilite` et `saisie_relation` (colonnes détaillées dans le manuel intégré).
+
 Fichiers utiles :
 
 | Fichier | Contenu |
@@ -95,7 +97,7 @@ Fichiers utiles :
 | `modea-editeur.html` | l'application (page autonome) |
 | `metamodele.sql`, `saisie.sql` | schéma et vues de saisie, à garder synchronisés avec le schéma embarqué dans l'éditeur |
 | `demo-cytoscape.html` | démonstrateur de graphe, ouvre un `.db` en lecture |
-| `scripts/` | `generate_sample_moto_db.py` (modèle d'exemple « moto »), `generate_sample_db.py`, `validate_schema.py`, `inline_vendor.py`, `test_gitlab.cjs` (enregistrement GitLab à deux), `test_integrite.cjs` (suppressions en cascade, réparation des orphelins) |
+| `scripts/` | `generate_sample_moto_db.py` (modèle d'exemple « moto »), `generate_sample_db.py`, `validate_schema.py`, `inline_vendor.py`, `test_gitlab.cjs` (enregistrement GitLab à deux), `test_integrite.cjs` (suppressions en cascade, réparation des orphelins), `test_saisie.cjs` (vues de saisie), `test_import_excel.cjs` (import Excel) |
 | `vendor/` | sql.js, Cytoscape et cytoscape-svg, injectés dans les pages par `inline_vendor.py` |
 | `brief-mdm-claude-code.md` | contexte du projet et questions ouvertes |
 

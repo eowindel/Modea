@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.17.0">
+<meta name="version" content="0.18.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -125,6 +125,15 @@
   .glmt{font-weight:600;margin-bottom:6px;overflow-wrap:anywhere}
   .glmc label{display:flex;gap:7px;align-items:flex-start;padding:4px 0;font-size:12.5px;overflow-wrap:anywhere;cursor:pointer}
   .glmc input{margin-top:3px;flex:0 0 auto}
+  #importOverlay{position:fixed;inset:0;background:rgba(10,20,24,.45);z-index:100;
+    display:flex;align-items:center;justify-content:center;padding:24px}
+  #importModal{background:var(--surface);border-radius:14px;max-width:640px;width:100%;max-height:80vh;
+    display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+  #importTopbar{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;
+    border-bottom:1px solid var(--line-strong);flex:0 0 auto}
+  #importBody{overflow-y:auto;padding:12px 20px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+  #importBody h3{font-size:14px;margin:14px 0 4px}
+  #importBody .imperr{color:var(--danger)}
   #changelogOverlay{position:fixed;inset:0;background:rgba(10,20,24,.45);z-index:100;
     display:flex;align-items:center;justify-content:center;padding:24px}
   #changelogModal{background:var(--surface);border-radius:14px;max-width:520px;width:100%;max-height:80vh;
@@ -347,6 +356,8 @@
     <button class="btn" id="btnNew">Nouveau modèle</button>
     <button class="btn primary" id="btnSave" disabled>Enregistrer</button>
     <button class="btn ghost" id="btnDownload" disabled>Télécharger une copie</button>
+    <button class="btn ghost" id="btnImportXlsx" disabled title="Ajouter ou mettre à jour en masse des objets, propriétés, affectations et relations depuis un classeur Excel">Importer Excel…</button>
+    <input type="file" id="fileXlsx" accept=".xlsx" class="hidden">
     <button class="btn ghost" id="btnGitlab" title="Ouvrir, enregistrer et retrouver les versions du modèle dans GitLab ou GitHub (travail à plusieurs)">GitLab / GitHub…</button>
     <button class="btn ghost" id="btnExportTtl" disabled>Exporter en RDF (.ttl)</button>
     <button class="btn ghost" id="btnExportShacl" disabled>Exporter en SHACL (.ttl)</button>
@@ -380,6 +391,7 @@
         <a href="#h-listes" data-target="h-listes">Listes (Fiches)</a>
         <a href="#h-diagramme" data-target="h-diagramme">Diagramme</a>
         <a href="#h-fichiers" data-target="h-fichiers">Fichiers</a>
+        <a href="#h-import" data-target="h-import">Import Excel</a>
         <a href="#h-astuces" data-target="h-astuces">Astuces</a>
       </nav>
       <div id="helpBody">
@@ -499,17 +511,40 @@
           </ul>
         </section>
 
+        <section id="h-import">
+          <h3>Import Excel</h3>
+          <p>Le bouton <b>Importer Excel…</b> alimente le modèle ouvert à partir d'un classeur <code>.xlsx</code>. La première ligne de chaque onglet donne les noms de colonnes ; les onglets absents sont simplement sautés.</p>
+          <ul>
+            <li><code>saisie_objet</code> : <b>nom</b>, classe (la nature), domaine, definition.</li>
+            <li><code>saisie_propriete</code> : <b>nom</b>, type, description. Types acceptés : texte (par défaut), entier, decimal, booleen, date, datetime, identifiant. Les types enum et grandeur se saisissent dans l'onglet Propriété.</li>
+            <li><code>saisie_applicabilite</code> : <b>objet</b>, <b>propriete</b>.</li>
+            <li><code>saisie_relation</code> : <b>source</b>, <b>cible</b>, type (association par défaut, composition, agregation, generalisation), relation (son nom). Les cardinalités sont 1 vers 0..*, à ajuster ensuite si besoin.</li>
+            <li>Les colonnes en gras sont obligatoires. Un élément qui existe déjà (même nom, majuscules comprises) est mis à jour ; une cellule vide n'efface rien ; réimporter le même fichier ne crée pas de doublon.</li>
+            <li>Une ligne refusée est signalée avec son onglet et son numéro, les autres sont importées. Pour annuler un import, rouvrir le modèle sans enregistrer.</li>
+          </ul>
+        </section>
+
         <section id="h-astuces">
           <h3>Astuces</h3>
           <ul>
             <li>Réutilise toujours le <i>même</i> nom pour une nature, un domaine, une discipline ou une propriété si tu veux qu'ils soient partagés — la casse compte (« Vue » ≠ « vue »).</li>
-            <li>Pour importer en masse (ex : depuis KNIME), vise les vues <code>saisie_*</code> de <code>saisie.sql</code> plutôt que les tables directement — elles gèrent la résolution par nom et les garde-fous.</li>
+            <li>Pour importer en masse : le bouton <b>Importer Excel…</b>, ou, depuis un outil SQL (ex : KNIME), les vues <code>saisie_*</code> présentes dans le modèle plutôt que les tables directement — elles gèrent la résolution par nom et les garde-fous. Elles permettent d'ajouter, et pour les objets, propriétés et affectations de modifier ; pas de supprimer.</li>
             <li>Tout ce qui est créé arrive en statut <code>brouillon</code> — utilise les listes pour cocher au fur et à mesure ce qui est validé.</li>
           </ul>
         </section>
 
       </div>
     </div>
+  </div>
+</div>
+
+<div id="importOverlay" class="hidden">
+  <div id="importModal" role="dialog" aria-modal="true" aria-label="Compte rendu de l'import Excel">
+    <div id="importTopbar">
+      <span class="brand-mini">Import Excel — compte rendu</span>
+      <button class="btn ghost sm" id="importCloseBtn">Fermer ✕</button>
+    </div>
+    <div id="importBody"></div>
   </div>
 </div>
 
@@ -1128,10 +1163,15 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 11; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.17'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.18'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.18', date:'2026-11-30', items:[
+    "Nouveau bouton « Importer Excel… » : un classeur .xlsx aux onglets saisie_objet, saisie_propriete, saisie_applicabilite et saisie_relation complète le modèle ouvert. Les éléments existants sont mis à jour par leur nom, une cellule vide n'efface rien, et un compte rendu liste les lignes refusées.",
+    "Correction : les modèles créés avec « Nouveau modèle » n'avaient pas les tables de saisie saisie_*, les données qu'on y envoyait ne pouvaient donc pas alimenter le modèle. Elles sont désormais créées, et ajoutées aux modèles existants à l'ouverture (enregistrez ensuite le fichier).",
+    "Si un modèle contient une table ordinaire portant l'un de ces noms, un message le signale ; elle n'est ni modifiée ni supprimée."
+  ]},
   { version:'v0.17', date:'2026-11-26', items:[
     "Objets : nouveau champ « Tags ». Tapez un tag puis Entrée (ou une virgule) ; plusieurs tags par objet, les tags déjà utilisés sont proposés pendant la saisie.",
     "Fiches : les tags apparaissent dans la liste des objets, avec un filtre pour n'afficher qu'un tag ou les objets sans tag. « Dupliquer » les recopie.",
@@ -1697,6 +1737,368 @@ function repairOrphans(d=db){
 }
 
 /* ---------- ouverture / création ---------- */
+/* Vues de saisie (insertion par nom depuis DB Browser, KNIME…) : copie exacte de saisie.sql, à garder
+   identique (vérifié par scripts/test_saisie.cjs). */
+const SCHEMA_SAISIE = `
+-- =============================================================================
+--  Vues de saisie — permettent d'insérer (et pour certaines, de modifier) par
+--  NOM, sans manipuler d'id à la main.
+--  À coller dans l'onglet "Execute SQL" de DB Browser, puis "Write Changes".
+--  Ne dépend que du schéma de base (metamodele.sql).
+--
+--  Tables de référentiel simple (domaine, classe_objet, discipline,
+--  type_enumere) : pas de vue dédiée, un INSERT direct suffit puisqu'elles ne
+--  résolvent aucune clé étrangère par nom.
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+--  Saisie d'un OBJET (domaine et classe par leur nom, discipline par son CODE).
+--  La discipline doit deja exister (comme pour saisie_applicabilite) : sa
+--  creation demande un code ET un libelle, que cette vue ne porte pas a elle
+--  seule.
+-- -----------------------------------------------------------------------------
+CREATE VIEW saisie_objet AS
+SELECT o.id, o.nom, d.nom AS domaine, c.nom AS classe, disc.code AS discipline, o.definition, o.origine, o.statut
+FROM objet o
+LEFT JOIN domaine      d ON d.id = o.domaine_id
+LEFT JOIN classe_objet c ON c.id = o.classe_id
+LEFT JOIN discipline   disc ON disc.id = o.discipline_id;
+
+CREATE TRIGGER trg_saisie_objet_ins
+INSTEAD OF INSERT ON saisie_objet
+BEGIN
+    -- cree le domaine / la classe s'ils n'existent pas encore (silencieux si NEW.domaine/NEW.classe est NULL,
+    -- car "OR IGNORE" absorbe aussi la violation NOT NULL sur domaine.nom / classe_objet.nom)
+    INSERT OR IGNORE INTO domaine(nom) VALUES (NEW.domaine);
+    INSERT OR IGNORE INTO classe_objet(nom) VALUES (NEW.classe);
+    SELECT RAISE(ABORT, 'Discipline inconnue')
+    WHERE NEW.discipline IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM discipline WHERE code = NEW.discipline);
+
+    INSERT INTO objet(nom, domaine_id, classe_id, discipline_id, definition, origine, statut)
+    VALUES (
+        NEW.nom,
+        (SELECT id FROM domaine      WHERE nom = NEW.domaine),
+        (SELECT id FROM classe_objet WHERE nom = NEW.classe),
+        (SELECT id FROM discipline   WHERE code = NEW.discipline),
+        NEW.definition,
+        NEW.origine,
+        COALESCE(NEW.statut, 'brouillon')
+    );
+END;
+
+CREATE TRIGGER trg_saisie_objet_upd
+INSTEAD OF UPDATE ON saisie_objet
+BEGIN
+    SELECT RAISE(ABORT, 'Objet inconnu')
+    WHERE NOT EXISTS (SELECT 1 FROM objet WHERE nom = OLD.nom);
+
+    INSERT OR IGNORE INTO domaine(nom) VALUES (NEW.domaine);
+    INSERT OR IGNORE INTO classe_objet(nom) VALUES (NEW.classe);
+    SELECT RAISE(ABORT, 'Discipline inconnue')
+    WHERE NEW.discipline IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM discipline WHERE code = NEW.discipline);
+
+    UPDATE objet
+    SET nom           = NEW.nom,
+        domaine_id    = (SELECT id FROM domaine      WHERE nom = NEW.domaine),
+        classe_id     = (SELECT id FROM classe_objet WHERE nom = NEW.classe),
+        discipline_id = (SELECT id FROM discipline   WHERE code = NEW.discipline),
+        definition    = NEW.definition,
+        origine       = NEW.origine,
+        statut        = COALESCE(NEW.statut, statut)
+    WHERE nom = OLD.nom;
+END;
+
+-- -----------------------------------------------------------------------------
+--  Saisie d'une PROPRIÉTÉ — définition partagée, indépendante de tout objet.
+--  Créer une propriété ne l'affecte à aucun objet : voir saisie_applicabilite.
+--  Modifier une propriété existante (par son nom) répercute le changement
+--  partout où elle est déjà affectée.
+-- -----------------------------------------------------------------------------
+CREATE VIEW saisie_propriete AS
+SELECT p.id, p.nom, p.type, p.multivalue, te.nom AS type_enumere,
+       gp.nom AS grandeur, u.symbole AS unite, p.description, p.statut
+FROM propriete p
+LEFT JOIN type_enumere te ON te.id = p.type_enumere_id
+LEFT JOIN unite u ON u.id = p.unite_id
+LEFT JOIN grandeur_physique gp ON gp.id = u.grandeur_id;
+
+CREATE TRIGGER trg_saisie_propriete_ins
+INSTEAD OF INSERT ON saisie_propriete
+BEGIN
+    SELECT RAISE(ABORT, 'Type énuméré inconnu')
+    WHERE NEW.type = 'enum'
+      AND NOT EXISTS (SELECT 1 FROM type_enumere WHERE nom = NEW.type_enumere);
+    SELECT RAISE(ABORT, 'Unité inconnue pour cette grandeur')
+    WHERE NEW.type = 'grandeur'
+      AND NOT EXISTS (
+          SELECT 1 FROM unite u JOIN grandeur_physique gp ON gp.id = u.grandeur_id
+          WHERE gp.nom = NEW.grandeur AND u.symbole = NEW.unite
+      );
+
+    INSERT INTO propriete(nom, type, multivalue, type_enumere_id, unite_id, description, statut)
+    VALUES (
+        NEW.nom,
+        COALESCE(NEW.type, 'texte'),
+        COALESCE(NEW.multivalue, 0),
+        (SELECT id FROM type_enumere WHERE nom = NEW.type_enumere),
+        (SELECT u.id FROM unite u JOIN grandeur_physique gp ON gp.id = u.grandeur_id
+         WHERE gp.nom = NEW.grandeur AND u.symbole = NEW.unite),
+        NEW.description,
+        COALESCE(NEW.statut, 'brouillon')
+    );
+END;
+
+CREATE TRIGGER trg_saisie_propriete_upd
+INSTEAD OF UPDATE ON saisie_propriete
+BEGIN
+    SELECT RAISE(ABORT, 'Propriété inconnue')
+    WHERE NOT EXISTS (SELECT 1 FROM propriete WHERE nom = OLD.nom);
+
+    SELECT RAISE(ABORT, 'Type énuméré inconnu')
+    WHERE NEW.type = 'enum'
+      AND NOT EXISTS (SELECT 1 FROM type_enumere WHERE nom = NEW.type_enumere);
+    SELECT RAISE(ABORT, 'Unité inconnue pour cette grandeur')
+    WHERE NEW.type = 'grandeur'
+      AND NOT EXISTS (
+          SELECT 1 FROM unite u JOIN grandeur_physique gp ON gp.id = u.grandeur_id
+          WHERE gp.nom = NEW.grandeur AND u.symbole = NEW.unite
+      );
+
+    UPDATE propriete
+    SET nom             = NEW.nom,
+        type            = COALESCE(NEW.type, type),
+        multivalue      = COALESCE(NEW.multivalue, multivalue),
+        type_enumere_id = (SELECT id FROM type_enumere WHERE nom = NEW.type_enumere),
+        unite_id        = (SELECT u.id FROM unite u JOIN grandeur_physique gp ON gp.id = u.grandeur_id
+                            WHERE gp.nom = NEW.grandeur AND u.symbole = NEW.unite),
+        description     = NEW.description,
+        statut          = COALESCE(NEW.statut, statut)
+    WHERE nom = OLD.nom;
+END;
+
+-- -----------------------------------------------------------------------------
+--  Saisie d'une CONTRAINTE, rattachée à une propriété par son NOM. La
+--  propriété doit déjà exister (pas d'auto-vivify : une contrainte n'a pas
+--  de sens sans la propriété qu'elle valide). Le garde-fou type-vs-type est
+--  déjà porté par trg_contrainte_type_ins sur la table sous-jacente.
+-- -----------------------------------------------------------------------------
+CREATE VIEW saisie_contrainte AS
+SELECT c.id, p.nom AS propriete, c.type, c.valeur, c.message, c.severite
+FROM contrainte c
+JOIN propriete p ON p.id = c.propriete_id;
+
+CREATE TRIGGER trg_saisie_contrainte_ins
+INSTEAD OF INSERT ON saisie_contrainte
+BEGIN
+    SELECT RAISE(ABORT, 'Propriété inconnue')
+    WHERE NOT EXISTS (SELECT 1 FROM propriete WHERE nom = NEW.propriete);
+
+    INSERT INTO contrainte(propriete_id, type, valeur, message, severite)
+    VALUES (
+        (SELECT id FROM propriete WHERE nom = NEW.propriete),
+        NEW.type,
+        NEW.valeur,
+        NEW.message,
+        COALESCE(NEW.severite, 'violation')
+    );
+END;
+
+-- -----------------------------------------------------------------------------
+--  Saisie d'une VALEUR ÉNUMÉRÉE, rattachée à un type énuméré par son NOM.
+--  Le type énuméré est créé automatiquement s'il n'existe pas encore (pas de
+--  champ obligatoire autre que son nom, donc pas de garde-fou nécessaire).
+-- -----------------------------------------------------------------------------
+CREATE VIEW saisie_valeur_enumeree AS
+SELECT v.id, te.nom AS type_enumere, v.valeur, v.libelle, v.ordre
+FROM valeur_enumeree v
+JOIN type_enumere te ON te.id = v.type_enumere_id;
+
+CREATE TRIGGER trg_saisie_valeur_enumeree_ins
+INSTEAD OF INSERT ON saisie_valeur_enumeree
+BEGIN
+    INSERT OR IGNORE INTO type_enumere(nom) VALUES (NEW.type_enumere);
+
+    INSERT INTO valeur_enumeree(type_enumere_id, valeur, libelle, ordre)
+    VALUES (
+        (SELECT id FROM type_enumere WHERE nom = NEW.type_enumere),
+        NEW.valeur,
+        NEW.libelle,
+        NEW.ordre
+    );
+END;
+
+-- -----------------------------------------------------------------------------
+--  Saisie d'une UNITÉ, rattachée à une grandeur physique par son NOM.
+--  La grandeur est créée automatiquement si elle n'existe pas encore.
+-- -----------------------------------------------------------------------------
+CREATE VIEW saisie_unite AS
+SELECT u.id, gp.nom AS grandeur, u.symbole, u.libelle, u.ordre
+FROM unite u
+JOIN grandeur_physique gp ON gp.id = u.grandeur_id;
+
+CREATE TRIGGER trg_saisie_unite_ins
+INSTEAD OF INSERT ON saisie_unite
+BEGIN
+    INSERT OR IGNORE INTO grandeur_physique(nom) VALUES (NEW.grandeur);
+
+    INSERT INTO unite(grandeur_id, symbole, libelle, ordre)
+    VALUES (
+        (SELECT id FROM grandeur_physique WHERE nom = NEW.grandeur),
+        NEW.symbole,
+        NEW.libelle,
+        NEW.ordre
+    );
+END;
+
+-- -----------------------------------------------------------------------------
+--  Saisie d'une APPLICABILITÉ — affecte une propriété existante à un objet
+--  existant, avec ce qui est contextuel à cet usage (obligatoire, discipline).
+--  La discipline est désignée par son CODE métier (ex "99"), pas son libellé.
+-- -----------------------------------------------------------------------------
+CREATE VIEW saisie_applicabilite AS
+SELECT a.id, o.nom AS objet, p.nom AS propriete, a.obligatoire,
+       d.code AS discipline, a.ordre, a.statut
+FROM applicabilite a
+JOIN objet     o ON o.id = a.objet_id
+JOIN propriete p ON p.id = a.propriete_id
+LEFT JOIN discipline d ON d.id = a.discipline_id;
+
+CREATE TRIGGER trg_saisie_applicabilite_ins
+INSTEAD OF INSERT ON saisie_applicabilite
+BEGIN
+    SELECT RAISE(ABORT, 'Objet inconnu')
+    WHERE NOT EXISTS (SELECT 1 FROM objet WHERE nom = NEW.objet);
+    SELECT RAISE(ABORT, 'Propriété inconnue')
+    WHERE NOT EXISTS (SELECT 1 FROM propriete WHERE nom = NEW.propriete);
+    SELECT RAISE(ABORT, 'Discipline inconnue')
+    WHERE NEW.discipline IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM discipline WHERE code = NEW.discipline);
+
+    INSERT INTO applicabilite(objet_id, propriete_id, obligatoire, discipline_id, ordre, statut)
+    VALUES (
+        (SELECT id FROM objet    WHERE nom  = NEW.objet),
+        (SELECT id FROM propriete WHERE nom = NEW.propriete),
+        COALESCE(NEW.obligatoire, 0),
+        (SELECT id FROM discipline WHERE code = NEW.discipline),
+        NEW.ordre,
+        COALESCE(NEW.statut, 'brouillon')
+    );
+END;
+
+CREATE TRIGGER trg_saisie_applicabilite_upd
+INSTEAD OF UPDATE ON saisie_applicabilite
+BEGIN
+    SELECT RAISE(ABORT, 'Affectation inconnue')
+    WHERE NOT EXISTS (
+        SELECT 1 FROM applicabilite a
+        JOIN objet     o ON o.id = a.objet_id
+        JOIN propriete p ON p.id = a.propriete_id
+        WHERE o.nom = OLD.objet AND p.nom = OLD.propriete
+    );
+    SELECT RAISE(ABORT, 'Discipline inconnue')
+    WHERE NEW.discipline IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM discipline WHERE code = NEW.discipline);
+
+    UPDATE applicabilite
+    SET obligatoire   = COALESCE(NEW.obligatoire, obligatoire),
+        discipline_id = (SELECT id FROM discipline WHERE code = NEW.discipline),
+        ordre         = NEW.ordre,
+        statut        = COALESCE(NEW.statut, statut)
+    WHERE objet_id     = (SELECT id FROM objet    WHERE nom = OLD.objet)
+      AND propriete_id = (SELECT id FROM propriete WHERE nom = OLD.propriete);
+END;
+
+-- -----------------------------------------------------------------------------
+--  Saisie d'une RELATION entre deux objets, désignés par leur NOM
+-- -----------------------------------------------------------------------------
+CREATE VIEW saisie_relation AS
+SELECT r.id, s.nom AS source, vb.nom AS relation, r.type,
+       c.nom AS cible, r.card_source, r.card_cible, r.role_source, r.role_cible,
+       r.statut
+FROM relation r
+JOIN objet s ON s.id = r.source_id
+JOIN objet c ON c.id = r.cible_id
+LEFT JOIN verbe_relation vb ON vb.id = r.verbe_id;
+
+CREATE TRIGGER trg_saisie_relation_ins
+INSTEAD OF INSERT ON saisie_relation
+BEGIN
+    SELECT RAISE(ABORT, 'Objet source inconnu')
+    WHERE NOT EXISTS (SELECT 1 FROM objet WHERE nom = NEW.source);
+    SELECT RAISE(ABORT, 'Objet cible inconnu')
+    WHERE NOT EXISTS (SELECT 1 FROM objet WHERE nom = NEW.cible);
+
+    -- cree le verbe de relation s'il n'existe pas encore (silencieux si NEW.relation
+    -- est NULL, car "OR IGNORE" absorbe aussi la violation NOT NULL sur verbe_relation.nom)
+    INSERT OR IGNORE INTO verbe_relation(nom) VALUES (NEW.relation);
+
+    INSERT INTO relation(verbe_id, type, source_id, cible_id,
+                         card_source, card_cible, role_source, role_cible, statut)
+    VALUES (
+        (SELECT id FROM verbe_relation WHERE nom = NEW.relation),
+        COALESCE(NEW.type, 'association'),
+        (SELECT id FROM objet WHERE nom = NEW.source),
+        (SELECT id FROM objet WHERE nom = NEW.cible),
+        COALESCE(NEW.card_source, '1'),
+        COALESCE(NEW.card_cible, '0..*'),
+        NEW.role_source,
+        NEW.role_cible,
+        COALESCE(NEW.statut, 'brouillon')
+    );
+END;
+
+-- -----------------------------------------------------------------------------
+--  Saisie d'un LIEN D'EXIGENCE depuis un élément externe (IRI, ex : ARIS)
+--  vers un OBJET ou une PROPRIETE de ce modèle, désignés par leur NOM.
+--  Cible-toi un objet OU une propriete, jamais les deux (porté par le CHECK
+--  de la table lien_exigence : renseigner les deux, ou aucun, l'echoue).
+--  Le ciblage d'une RELATION n'est pas exposé ici (pas de nom unique pour
+--  identifier une relation précise) — la colonne relation_id existe dans
+--  le schéma pour un usage futur, à saisir directement en SQL si besoin.
+-- -----------------------------------------------------------------------------
+CREATE VIEW saisie_lien_exigence AS
+SELECT l.id, l.iri_externe, l.systeme_externe, o.nom AS objet, p.nom AS propriete, l.commentaire
+FROM lien_exigence l
+LEFT JOIN objet     o ON o.id = l.objet_id
+LEFT JOIN propriete p ON p.id = l.propriete_id;
+
+CREATE TRIGGER trg_saisie_lien_exigence_ins
+INSTEAD OF INSERT ON saisie_lien_exigence
+BEGIN
+    SELECT RAISE(ABORT, 'Objet inconnu')
+    WHERE NEW.objet IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM objet WHERE nom = NEW.objet);
+    SELECT RAISE(ABORT, 'Propriété inconnue')
+    WHERE NEW.propriete IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM propriete WHERE nom = NEW.propriete);
+
+    INSERT INTO lien_exigence(iri_externe, systeme_externe, objet_id, propriete_id, commentaire)
+    VALUES (
+        NEW.iri_externe,
+        NEW.systeme_externe,
+        (SELECT id FROM objet WHERE nom = NEW.objet),
+        (SELECT id FROM propriete WHERE nom = NEW.propriete),
+        NEW.commentaire
+    );
+END;
+`;
+/* Crée ce qui manque (idempotent), quelle que soit la version du fichier : jusqu'à la v0.17, « Nouveau
+   modèle » ne créait pas ces vues. Si une vraie table porte déjà l'un de ces noms (import CSV dans un
+   modèle sans les vues), on n'y touche pas : elle peut contenir des lignes à récupérer. */
+function ensureSaisieViews(d){
+  const rows=(d.exec("SELECT type,lower(name) FROM sqlite_master")[0]||{values:[]}).values;
+  const has=new Set(rows.map(r=>r[1])), tables=new Set(rows.filter(r=>r[0]==='table').map(r=>r[1]));
+  const res={added:0, blocked:[]};
+  for(const m of SCHEMA_SAISIE.matchAll(/^CREATE (VIEW|TRIGGER) (\w+)(?:[ \t]*\nINSTEAD OF \w+ ON (\w+)[\s\S]*?\nEND;| AS[\s\S]*?;)/gm)){
+    const [sql,kind,name,on]=m, view=on||name;
+    if(tables.has(view)){ if(kind==='VIEW') res.blocked.push(view); continue; }
+    if(has.has(name)) continue;
+    d.run(sql); res.added++;
+  }
+  return res;
+}
 // Tables dont chaque ligne porte un identifiant stable (uid), dans l'ordre d'affichage des résumés
 const UID_TABLES = ['objet','propriete','applicabilite','relation','verbe_relation','contrainte','domaine','classe_objet',
   'discipline','niveau_detail','tag','objet_tag','type_enumere','valeur_enumeree','grandeur_physique','unite','lien_exigence','filtre_diagramme'];
@@ -1781,10 +2183,13 @@ async function openBytes(bytes,name){
     run("PRAGMA user_version = "+SCHEMA_VERSION); // schéma déjà à jour, juste jamais marqué : on rattrape la version au vol
   }
   const rep=repairOrphans();
-  dbName=name||"modele.db"; dirty=rep.fixed>0; clearAutosave(); cyLayoutAuto=true; cyImpactLayoutAuto=true; cyActiveConfigId=null;
+  const saisie=ensureSaisieViews(db); rep.vues=saisie.added;
+  dbName=name||"modele.db"; dirty=rep.fixed>0||rep.vues>0; clearAutosave(); cyLayoutAuto=true; cyImpactLayoutAuto=true; cyActiveConfigId=null;
   enterEditor(); refreshAll();
   if(rep.fixed) toast("Modèle réparé : "+rep.fixed+" élément(s) orphelin(s) nettoyé(s) (affectations, relations… d'éléments déjà supprimés). Enregistrez pour conserver la correction.","ok");
   else toast("Modèle chargé","ok");
+  if(rep.vues) toast("Vues de saisie (saisie_*) ajoutées au modèle. Enregistrez pour les conserver dans le fichier.","ok");
+  if(saisie.blocked.length) toast("Attention : "+saisie.blocked.join(', ')+" est une table ordinaire et non une vue de saisie. Les lignes qu'elle contient n'alimentent pas le modèle ; elle est laissée telle quelle. Pour les reprendre : copiez-les dans un classeur Excel (bouton Importer Excel…), puis renommez ou supprimez cette table et rouvrez le modèle.","err");
   if(rep.left) toast(rep.left+" référence(s) vers des éléments supprimés n'ont pas pu être réparées automatiquement (propriété liée à une liste de valeurs ou une unité disparue).","err");
   return rep;
 }
@@ -1793,6 +2198,7 @@ async function newModel(){
   try{ db && db.close(); }catch(e){}
   db=new SQL.Database();
   db.run(SCHEMA_BASE);
+  ensureSaisieViews(db);
   glDetach();
   dbName="nouveau-modele.db"; fileHandle=null; dirty=false; clearAutosave(); cyLayoutAuto=true; cyImpactLayoutAuto=true; cyActiveConfigId=null;
   enterEditor(); refreshAll(); toast("Nouveau modèle prêt","ok");
@@ -4205,6 +4611,9 @@ function glChanges(baseBytes, d=db){
     }
     const meta=x=>JSON.stringify(x.exec("SELECT key,value FROM meta ORDER BY key")[0]||null);
     if(meta(old)!==meta(d)) parts.push('réglages modifiés');
+    // sans cela, un modèle auquel il ne manquait que les vues de saisie ne serait jamais enregistré
+    const vues=x=>(x.exec("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('view','trigger') AND name LIKE '%saisie!_%' ESCAPE '!'")[0]).values[0][0];
+    if(vues(d)>vues(old)) parts.push('vues de saisie ajoutées');
     return parts;
   }finally{ old.close(); }
 }
@@ -4216,7 +4625,7 @@ async function glOpenVersion(bytes, cfg, link, name){
   for(const k of GL_KEYS) glSetConfig(k, cfg[k]); // le modèle garde ses réglages GitLab
   // modèle réparé à l'ouverture (orphelins nettoyés) : la référence reste la version telle qu'elle est
   // dans GitLab, pour que le prochain enregistrement publie la réparation avec son résumé
-  gl.link=link; gl.baseBytes=rep.fixed ? bytes : exportDb(); dirty=rep.fixed>0;
+  gl.link=link; gl.baseBytes=rep.fixed||rep.vues ? bytes : exportDb(); dirty=rep.fixed>0||rep.vues>0;
   glStartPolling(); glUpdateUI();
 }
 async function glOpen(){
@@ -4592,6 +5001,7 @@ function mergeModels(baseBytes, mineDb, theirsBytes, choices, who){
       else target.run('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',[k,m]);
     }
     keep=true;
+    ensureSaisieViews(target); // la version de l'autre personne peut venir d'un modèle sans les vues
     return { conflicts, warnings, db:target, applied:{ins:nIns, upd:nUpd, del:nDel} };
   }finally{ base.close(); if(!keep) target.close(); }
 }
@@ -4780,6 +5190,214 @@ async function openViaPicker(){
   el('file').click();
 }
 
+/* ---------- import Excel (.xlsx) dans le modèle ouvert ---------- */
+// Lecture minimale, sans bibliothèque : un .xlsx est une archive zip de fichiers XML.
+async function unzipXlsx(bytes){
+  const bad=()=>new Error("Ce fichier n'est pas un classeur Excel .xlsx lisible.");
+  if(bytes[0]===0xD0 && bytes[1]===0xCF) // ancien format .xls, ou .xlsx chiffré
+    throw new Error("Ce fichier est protégé ou à l'ancien format Excel : réenregistrez-le en .xlsx sans protection.");
+  const dv=new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end=bytes.length-22;
+  while(end>=0 && dv.getUint32(end,true)!==0x06054b50) end--;
+  if(end<0) throw bad();
+  const entries=new Map(), dec=new TextDecoder();
+  let p=dv.getUint32(end+16,true);
+  for(let i=dv.getUint16(end+10,true); i>0; i--){
+    const method=dv.getUint16(p+10,true), size=dv.getUint32(p+20,true), n=dv.getUint16(p+28,true), local=dv.getUint32(p+42,true);
+    entries.set(dec.decode(bytes.subarray(p+46,p+46+n)), {method,size,local});
+    p+=46+n+dv.getUint16(p+30,true)+dv.getUint16(p+32,true);
+  }
+  return async name=>{
+    const e=entries.get(name); if(!e) return null;
+    const start=e.local+30+dv.getUint16(e.local+26,true)+dv.getUint16(e.local+28,true);
+    const data=bytes.slice(start,start+e.size);
+    if(e.method===0) return dec.decode(data);
+    if(e.method!==8) throw bad();
+    let ds;
+    try{ ds=new DecompressionStream('deflate-raw'); }
+    catch(err){ throw new Error("Ce navigateur est trop ancien pour lire un fichier Excel : mettez-le à jour."); }
+    const w=ds.writable.getWriter(), r=ds.readable.getReader();
+    w.write(data).catch(()=>{}); w.close().catch(()=>{}); // une erreur ressort à la lecture
+    let text=''; const out=new TextDecoder();
+    for(;;){ const {value,done}=await r.read(); if(done) break; text+=out.decode(value,{stream:true}); }
+    return text+out.decode();
+  };
+}
+// Renvoie [{name, rows:[{line, cells:[{text,error}]}]}] dans l'ordre des onglets
+async function readXlsx(bytes){
+  const file=await unzipXlsx(bytes);
+  const xml=async name=>{ const t=await file(name); return t==null?null:new DOMParser().parseFromString(t,'application/xml'); };
+  const all=(node,tag)=>[...node.getElementsByTagNameNS('*',tag)];
+  const wb=await xml('xl/workbook.xml'), rels=await xml('xl/_rels/workbook.xml.rels');
+  if(!wb||!rels) throw new Error("Ce fichier n'est pas un classeur Excel .xlsx lisible.");
+  // texte d'une cellule riche, sans les annotations phonétiques (rPh)
+  const textOf=node=>all(node,'t').filter(t=>t.parentNode.localName!=='rPh').map(t=>t.textContent).join('');
+  const ss=await xml('xl/sharedStrings.xml'), shared=ss?all(ss,'si').map(textOf):[];
+  const targets=new Map(all(rels,'Relationship').map(r=>[r.getAttribute('Id'), r.getAttribute('Target')]));
+  const sheets=[];
+  for(const s of all(wb,'sheet')){
+    const rid=s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id') || s.getAttribute('r:id');
+    const target=targets.get(rid)||'';
+    const doc=await xml(target.startsWith('/') ? target.slice(1) : 'xl/'+target);
+    if(!doc) continue;
+    let line=0;
+    const rows=all(doc,'row').map(row=>{
+      line=+row.getAttribute('r')||line+1;
+      const cells=[]; let col=-1;
+      for(const c of all(row,'c')){
+        const ref=/^[A-Z]+/.exec(c.getAttribute('r')||'');
+        col=ref ? [...ref[0]].reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1 : col+1;
+        const type=c.getAttribute('t'), val=all(c,'v')[0], raw=val?val.textContent:'';
+        const text = type==='s' ? (val?shared[+raw]||'':'') : type==='inlineStr' ? textOf(c) : raw;
+        cells[col]={text:text.trim(), error:type==='e'};
+      }
+      return {line, cells};
+    });
+    sheets.push({name:s.getAttribute('name'), rows});
+  }
+  return sheets;
+}
+
+// Onglets reconnus, dans l'ordre d'import : les affectations et relations désignent des éléments par leur nom
+const XL_SHEETS = [
+  { name:'saisie_objet', label:'Objets', cols:['nom','classe','domaine','definition'], required:['nom'] },
+  { name:'saisie_propriete', label:'Propriétés', cols:['nom','type','description'], required:['nom'] },
+  { name:'saisie_applicabilite', label:'Affectations', cols:['objet','propriete'], required:['objet','propriete'] },
+  { name:'saisie_relation', label:'Relations', cols:['source','cible','type','relation'], required:['source','cible'] }
+];
+class XlRowError extends Error {} // motif de refus rédigé pour l'utilisateur, affiché tel quel
+// « Définition » = definition, « Agrégation » = agregation
+function xlKey(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toLowerCase(); }
+// Ajoute ou met à jour par nom ; renvoie 'added', 'updated' ou 'same'. Une cellule vide n'efface rien.
+function xlUpsert(table, nom, values){
+  const old=exec("SELECT * FROM "+table+" WHERE nom=?",[nom])[0];
+  const set=Object.entries(values).filter(([k,val])=>val!=null && val!=='' && (!old || old[k]!==val));
+  if(!old){
+    const cols=['nom',...set.map(s=>s[0])];
+    run("INSERT INTO "+table+"("+cols.join(',')+") VALUES ("+cols.map(()=>'?').join(',')+")",[nom,...set.map(s=>s[1])]);
+    return 'added';
+  }
+  if(!set.length) return 'same';
+  run("UPDATE "+table+" SET "+set.map(s=>s[0]+'=?').join(',')+" WHERE id=?",[...set.map(s=>s[1]),old.id]);
+  return 'updated';
+}
+function xlRef(table, nom, what){
+  const id=findIdByName(table,nom);
+  if(!id) throw new XlRowError(what+" « "+nom+" » introuvable (ni dans le modèle, ni parmi les lignes importées)");
+  return +id;
+}
+const XL_ROW = {
+  saisie_objet(r){
+    return xlUpsert('objet', r.nom, { classe_id:ensureClasse(r.classe), domaine_id:ensureDomaine(r.domaine), definition:r.definition });
+  },
+  saisie_propriete(r){
+    const type=xlKey(r.type);
+    if(type && !TYPES.includes(type)) throw new XlRowError("type « "+r.type+" » inconnu (attendu : "+TYPES.filter(t=>t!=='enum'&&t!=='grandeur').join(', ')+")");
+    const old=exec("SELECT id,type FROM propriete WHERE nom=?",[r.nom])[0];
+    if(type && type!==(old&&old.type)){
+      if([type,old&&old.type].some(t=>t==='enum'||t==='grandeur'))
+        throw new XlRowError("les types enum et grandeur ne s'importent pas (liste de valeurs ou unité à choisir) : à saisir dans l'onglet Propriété");
+      if(old && exec("SELECT 1 FROM contrainte WHERE propriete_id=? AND ((type='regex' AND ? NOT IN ('texte','identifiant')) OR (type IN ('min','max') AND ? NOT IN ('entier','decimal')))",[old.id,type,type]).length)
+        throw new XlRowError("changement de type impossible : la propriété a des contraintes incompatibles avec « "+type+" »");
+    }
+    return xlUpsert('propriete', r.nom, { type, description:r.description });
+  },
+  saisie_applicabilite(r){
+    const o=xlRef('objet',r.objet,'objet'), p=xlRef('propriete',r.propriete,'propriété');
+    if(exec("SELECT 1 FROM applicabilite WHERE objet_id=? AND propriete_id=?",[o,p]).length) return 'same';
+    run("INSERT INTO applicabilite(objet_id,propriete_id) VALUES (?,?)",[o,p]);
+    return 'added';
+  },
+  saisie_relation(r){
+    const s=xlRef('objet',r.source,'objet source'), c=xlRef('objet',r.cible,'objet cible'), type=xlKey(r.type);
+    if(type && !REL_TYPES.includes(type)) throw new XlRowError("type de relation « "+r.type+" » inconnu (attendu : "+REL_TYPES.join(', ')+")");
+    const verbe=ensureVerbeRelation(r.relation);
+    // sans type dans le fichier, une relation de même source, cible et nom suffit, quel que soit son type
+    if(exec("SELECT 1 FROM relation WHERE source_id=? AND cible_id=? AND verbe_id IS ? AND (?='' OR type=?)",[s,c,verbe,type,type]).length) return 'same';
+    run("INSERT INTO relation(verbe_id,type,source_id,cible_id) VALUES (?,?,?,?)",[verbe,type||'association',s,c]);
+    return 'added';
+  }
+};
+/* Importe les onglets lus par readXlsx. Une ligne en erreur est annulée en entier et signalée, les autres
+   sont importées ; un incident imprévu annule tout l'import. */
+function importSheets(sheets){
+  const report={ parts:[], errors:[], notes:[] };
+  const wanted=new Map(sheets.map(s=>[xlKey(s.name),s]));
+  if(!XL_SHEETS.some(d=>wanted.has(d.name)))
+    throw new Error("Aucun onglet reconnu. Onglets attendus : "+XL_SHEETS.map(d=>d.name).join(', ')+".");
+  sheets.filter(s=>!XL_SHEETS.some(d=>d.name===xlKey(s.name))).forEach(s=>report.notes.push("Onglet « "+s.name+" » ignoré (nom non reconnu)."));
+  const wasDirty=dirty;
+  run("BEGIN");
+  try{
+    for(const def of XL_SHEETS){
+      const sheet=wanted.get(def.name); if(!sheet) continue;
+      const filled=sheet.rows.filter(r=>r.cells.some(c=>c&&(c.text||c.error)));
+      if(filled.length<2) continue; // onglet vide ou en-têtes seuls
+      const [head,...rows]=filled;
+      const index={};
+      head.cells.forEach((c,i)=>{
+        if(!c||!c.text) return;
+        const k=xlKey(c.text);
+        if(def.cols.includes(k) && !(k in index)) index[k]=i;
+        else report.notes.push("Onglet "+def.name+" : colonne « "+c.text+" » ignorée.");
+      });
+      const part={ label:def.label, added:0, updated:0, same:0, errors:0 };
+      report.parts.push(part);
+      const missing=def.required.filter(k=>!(k in index));
+      if(missing.length){
+        report.errors.push({sheet:def.name, line:head.line, message:"onglet non importé, colonne obligatoire absente : "+missing.join(', ')});
+        part.errors=rows.length; continue;
+      }
+      for(const row of rows){
+        const rec={};
+        run("SAVEPOINT ligne");
+        try{
+          for(const k of def.cols){
+            const cell=row.cells[index[k]];
+            if(cell&&cell.error) throw new XlRowError("la colonne « "+k+" » contient une erreur Excel");
+            rec[k]=cell?cell.text:'';
+          }
+          const empty=def.required.filter(k=>!rec[k]);
+          if(empty.length) throw new XlRowError("valeur obligatoire vide : "+empty.join(', '));
+          part[XL_ROW[def.name](rec)]++;
+        }catch(e){
+          run("ROLLBACK TO ligne");
+          part.errors++; report.errors.push({sheet:def.name, line:row.line, message:e instanceof XlRowError ? e.message : friendly(e)});
+        }
+        run("RELEASE ligne");
+      }
+    }
+    run("COMMIT");
+  }catch(e){ run("ROLLBACK"); dirty=wasDirty; throw e; }
+  report.changed=report.parts.some(p=>p.added||p.updated);
+  if(!report.changed) dirty=wasDirty;
+  return report;
+}
+async function importXlsx(bytes, name){
+  const sheets=await readXlsx(bytes);
+  const report=importSheets(sheets);
+  if(report.changed){ // une fiche ouverte en modification réécrirait les valeurs d'avant l'import
+    if(objEditUid!=null) resetObjetForm();
+    if(propEditUid!=null) resetPropForm();
+    if(relEditUid!=null) resetRelForm();
+    refreshAll();
+  }
+  showImportReport(report, name);
+  return report;
+}
+function showImportReport(r, name){
+  const n=(k,one,many)=>k+' '+(k>1?many:one);
+  el('importBody').innerHTML='<p><b>'+esc(name)+'</b></p>'
+    +(r.parts.length ? '<ul>'+r.parts.map(p=>'<li><b>'+p.label+'</b> : '+n(p.added,'ajout','ajouts')+', '+n(p.updated,'mise à jour','mises à jour')
+      +', '+p.same+' sans changement'+(p.errors?', <span class="imperr">'+n(p.errors,'ligne refusée','lignes refusées')+'</span>':'')+'</li>').join('')+'</ul>'
+      : '<p>Aucune ligne à importer : les onglets ne contiennent que les en-têtes, ou sont vides.</p>')
+    +(r.errors.length ? '<h3>À corriger</h3><ul>'+r.errors.map(e=>'<li class="imperr">'+esc(e.sheet)+', ligne '+e.line+' : '+esc(e.message)+'</li>').join('')+'</ul>' : '')
+    +(r.notes.length ? '<h3>Remarques</h3><ul>'+r.notes.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>' : '')
+    +(r.changed ? '<p class="hint">Enregistrez le modèle pour conserver l\'import. Pour l\'annuler, rouvrez le modèle sans enregistrer.</p>' : '');
+  el('importOverlay').classList.remove('hidden');
+}
+function closeImportReport(){ el('importOverlay').classList.add('hidden'); }
+
 /* ---------- utilitaires DOM ---------- */
 function el(id){return document.getElementById(id);}
 function v(id){return el(id)?el(id).value:"";}
@@ -4873,7 +5491,7 @@ function enterEditor(){
   if(objEditUid!=null) resetObjetForm();
   if(propEditUid!=null) resetPropForm();
   el('editor').classList.remove('hidden'); el('readout').classList.remove('hidden');
-  el('btnSave').disabled=false; el('btnDownload').disabled=false; el('btnExportTtl').disabled=false; el('btnExportShacl').disabled=false; el('btnExportLiens').disabled=false;
+  el('btnSave').disabled=false; el('btnDownload').disabled=false; el('btnImportXlsx').disabled=false; el('btnExportTtl').disabled=false; el('btnExportShacl').disabled=false; el('btnExportLiens').disabled=false;
   startAutosaveTimer();
 }
 function fillStaticSelects(){
@@ -4889,6 +5507,13 @@ function wire(){
   el('autosaveDismiss').onclick=dismissAutosave;
   el('btnNew2').onclick=()=>newModel();
   el('btnSave').onclick=save; el('btnDownload').onclick=download;
+  el('btnImportXlsx').onclick=()=>el('fileXlsx').click();
+  el('fileXlsx').onchange=async e=>{ const f=e.target.files[0]; if(!f)return; e.target.value="";
+    try{ await importXlsx(new Uint8Array(await f.arrayBuffer()), f.name); }
+    catch(err){ toast("Import impossible : "+friendly(err),"err"); } };
+  el('importCloseBtn').onclick=closeImportReport;
+  el('importOverlay').addEventListener('click', e=>{ if(e.target===el('importOverlay')) closeImportReport(); });
+  document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !el('importOverlay').classList.contains('hidden')) closeImportReport(); });
   el('btnExportTtl').onclick=()=>exportTurtle();
   el('btnExportShacl').onclick=()=>exportShacl();
   el('btnExportLiens').onclick=()=>exportLiens();
