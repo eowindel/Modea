@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.19.0">
+<meta name="version" content="0.20.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -822,7 +822,7 @@
 
     <!-- Lien d'exigence (traçabilité vers un A-Box externe, ex : ARIS) -->
     <div class="tabpane" id="pExigence">
-      <p class="hint">Trace un élément externe (ex : un processus ARIS) qui impose une exigence sur une zone de ce modèle. Le A-Box externe n'est pas géré ici — seule l'IRI de l'élément est enregistrée.</p>
+      <p class="hint">Trace un élément externe (ex : un processus ARIS) qui impose une exigence sur un objet de ce modèle. Le A-Box externe n'est pas géré ici — seule l'IRI de l'élément est enregistrée.</p>
       <div class="row2">
         <div class="field"><label><span class="lab">IRI de l'élément externe</span>
           <input type="text" id="ex_iri" placeholder="http://aris.exemple/process/42" autocomplete="off"></label></div>
@@ -831,11 +831,8 @@
           <datalist id="dl_systemeExterne"></datalist></div>
       </div>
       <div class="row2">
-        <div class="field"><label><span class="lab">Cible</span><select id="ex_type"><option value="objet">Objet</option><option value="propriete">Propriété</option></select></label></div>
         <div class="field" id="ex_objetField"><label><span class="lab">Objet visé</span>
           <input type="text" id="ex_objet" list="dl_objet_all" placeholder="nom exact d'un objet existant" autocomplete="off"></label></div>
-        <div class="field hidden" id="ex_proprieteField"><label><span class="lab">Propriété visée</span>
-          <input type="text" id="ex_propriete" list="dl_propriete" placeholder="nom exact d'une propriété existante" autocomplete="off"></label></div>
       </div>
       <div class="field"><label><span class="lab">Commentaire</span>
         <input type="text" id="ex_commentaire" placeholder="facultatif" autocomplete="off"></label></div>
@@ -1168,10 +1165,13 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 11; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.19'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.20'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.20', date:'2026-12-09', items:[
+    "Liens externes : un lien ne peut plus viser une propriété, ce niveau étant trop fin ; on le rattache à un objet. Le formulaire ne propose plus que l'objet visé. Les liens sur propriété déjà enregistrés restent dans la liste (marqués « ancien lien ») pour pouvoir être supprimés ou rattachés à un objet."
+  ]},
   { version:'v0.19', date:'2026-12-09', items:[
     "Diagramme : le panneau de détail affiche maintenant la fiche complète des objets sélectionnés (nature, domaine, niveau, discipline, statut, tags, définition, propriétés et relations). Maj+clic ajoute des objets à la sélection, Maj+glisser sélectionne tous les objets d'un cadre ; le panneau défile quand il y en a beaucoup.",
     "Diagramme : un bouton « Modifier » sur chaque fiche ouvre l'objet dans le formulaire de modification, sans quitter le diagramme."
@@ -2684,29 +2684,19 @@ function editRelRow(id){
   el('r_type').value=r.type; el('r_cs').value=r.cs; el('r_cc').value=r.cc; el('r_tech').value=r.tech||'';
   setRelEditMode(r.uid); updateRelPreview(); switchToTab('pRel'); focus('r_nom');
 }
-function updateExigenceTypeUI(){
-  const t = v('ex_type');
-  el('ex_objetField').classList.toggle('hidden', t!=='objet');
-  el('ex_proprieteField').classList.toggle('hidden', t!=='propriete');
-}
 function addLienExigence(){
   const iri=v('ex_iri').trim();
   const systeme=v('ex_systeme').trim();
   if(!iri) return toast("Donne l'IRI de l'élément externe","err");
   if(!systeme) return toast("Indique le système externe (ex : ARIS)","err");
-  const type=v('ex_type');
-  const objetNom = type==='objet' ? v('ex_objet').trim() : '';
-  const propNom = type==='propriete' ? v('ex_propriete').trim() : '';
-  if(type==='objet' && !objetNom) return toast("Choisis l'objet visé","err");
-  if(type==='propriete' && !propNom) return toast("Choisis la propriété visée","err");
+  const objetNom = v('ex_objet').trim();
+  if(!objetNom) return toast("Choisis l'objet visé","err");
   try{
-    const oid = objetNom ? findIdByName('objet', objetNom) : null;
-    const pid = propNom ? findIdByName('propriete', propNom) : null;
-    if(objetNom && !oid) return toast("Objet inconnu","err");
-    if(propNom && !pid) return toast("Propriété inconnue","err");
-    run("INSERT INTO lien_exigence(iri_externe,systeme_externe,objet_id,propriete_id,commentaire) VALUES (?,?,?,?,?)",
-        [iri,systeme,oid,pid,v('ex_commentaire').trim()||null]);
-    clear(['ex_iri','ex_objet','ex_propriete','ex_commentaire']); refreshAll(); toast("Lien enregistré","ok");
+    const oid = findIdByName('objet', objetNom);
+    if(!oid) return toast("Objet inconnu","err");
+    run("INSERT INTO lien_exigence(iri_externe,systeme_externe,objet_id,commentaire) VALUES (?,?,?,?)",
+        [iri,systeme,oid,v('ex_commentaire').trim()||null]);
+    clear(['ex_iri','ex_objet','ex_commentaire']); refreshAll(); toast("Lien enregistré","ok");
   }catch(e){ toast(friendly(e),"err"); }
 }
 function deleteLienExigence(id){
@@ -2953,7 +2943,7 @@ function renderMgLiens(){
   const body=el('mgExBody'); body.innerHTML='';
   if(!rows.length) body.innerHTML='<tr><td colspan="5" class="noprops">Aucun lien externe.</td></tr>';
   rows.forEach(l=>{
-    const cible = l.objet ? 'objet · '+esc(l.objet) : (l.propriete ? 'propriété · '+esc(l.propriete) : 'relation #'+l.relation_id);
+    const cible = l.objet ? 'objet · '+esc(l.objet) : (l.propriete ? 'propriété · '+esc(l.propriete)+' (ancien lien)' : 'relation #'+l.relation_id);
     const tr=document.createElement('tr');
     tr.innerHTML=`<td class="mono">${esc(l.iri_externe)}</td><td>${esc(l.systeme_externe)}</td><td>${cible}</td><td>${l.commentaire?esc(l.commentaire):''}</td>
       <td class="mgactions"><button class="btn xs danger" data-act="del" data-id="${l.id}">Supprimer</button></td>`;
@@ -5588,7 +5578,6 @@ function wire(){
   el('cancelObjetEdit').onclick=()=>{ resetObjetForm(); focus('o_nom'); };
   el('cancelPropEdit').onclick=()=>{ resetPropForm(); focus('p_nom'); };
   el('addExigence').onclick=addLienExigence;
-  el('ex_type').addEventListener('change', updateExigenceTypeUI);
   // tabs
   document.querySelectorAll('.tab').forEach(tb=>tb.onclick=()=>switchToTab(tb.dataset.pane));
   // Objet : détection création vs édition
@@ -5845,7 +5834,7 @@ window.addEventListener('beforeunload', e=>{
   e.preventDefault(); e.returnValue='';
 });
 el('appVersion').textContent = APP_VERSION;
-fillStaticSelects(); wire(); glWire(); updatePropTypeUI(); updateExigenceTypeUI(); checkAutosaveOnStartup();
+fillStaticSelects(); wire(); glWire(); updatePropTypeUI(); checkAutosaveOnStartup();
 </script>
 <!-- VENDOR:BEGIN (genere par scripts/inline_vendor.py - ne pas editer) -->
 <script type="text/plain" id="vendor-sqljs">

@@ -106,7 +106,7 @@ for propriete, type_, valeur, message in contraintes:
 liens_exigence = [
     ("http://aris.exemple/process/42", "ARIS", "Vérin hydraulique VH-100", None,
      "Le processus de conception impose une pression de service tracee"),
-    ("http://aris.exemple/process/42-A", "ARIS", None, "Pression de service",
+    ("http://aris.exemple/process/42-A", "ARIS", "Vérin hydraulique VH-100", None,
      "Exigence de tracabilite sur la pression de service"),
 ]
 for iri, systeme, objet, propriete, commentaire in liens_exigence:
