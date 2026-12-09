@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.20.0">
+<meta name="version" content="0.21.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -671,6 +671,7 @@
       <div class="field"><label><span class="lab">Nom de l'objet</span>
         <input type="text" id="o_nom" list="dl_objet_all" placeholder="Produit" autocomplete="off"></label>
         <p class="hint" id="o_editHint" style="display:none"></p>
+        <p class="hint" id="o_liens" style="display:none"></p>
       </div>
       <div class="field"><label><span class="lab">Nature</span>
         <input type="text" id="o_classe" list="dl_classe" placeholder="Produit, Fiche…" autocomplete="off"></label>
@@ -993,6 +994,7 @@
           <button class="btn ghost sm" id="cyFit">Ajuster</button>
           <label class="check" style="margin:0"><input type="checkbox" id="cyShowProps"> afficher les propriétés</label>
           <label class="check" style="margin:0"><input type="checkbox" id="cyShowRel"> afficher les relations</label>
+          <label class="check" style="margin:0" title="Montre les éléments du système externe (ex : ARIS) reliés aux objets par un lien externe"><input type="checkbox" id="cyShowExt"> afficher les liens externes</label>
           <label class="check" style="margin:0"><input type="checkbox" id="cyFocus" checked> focus au clic</label>
           <label style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted)" title="Jusqu'où s'allument les voisins de l'objet sélectionné">voisins
             <select id="cyDepth">
@@ -1165,10 +1167,15 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 11; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.20'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.21'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.21', date:'2026-12-09', items:[
+    "Liens externes : quand l'élément externe est une adresse web (http ou https), elle est maintenant cliquable et s'ouvre dans un nouvel onglet — dans la liste des liens externes, dans la fiche de l'objet en modification et dans le panneau de détail du diagramme. Les autres identifiants restent du simple texte.",
+    "Diagramme : nouvelle case « afficher les liens externes ». Elle fait apparaître, à côté des objets concernés, un repère par élément externe (système et identifiant) relié par un trait pointillé ; un clic sur ce repère ouvre l'adresse. Décochée par défaut. Ces repères suivent les filtres (ils disparaissent avec leurs objets) et ne comptent pas comme voisins en mode focus.",
+    "Diagramme : le panneau de détail d'un objet liste aussi ses liens externes."
+  ]},
   { version:'v0.20', date:'2026-12-09', items:[
     "Liens externes : un lien ne peut plus viser une propriété, ce niveau étant trop fin ; on le rattache à un objet. Le formulaire ne propose plus que l'objet visé. Les liens sur propriété déjà enregistrés restent dans la liste (marqués « ancien lien ») pour pouvoir être supprimés ou rattachés à un objet."
   ]},
@@ -1701,7 +1708,7 @@ ALTER TABLE filtre_diagramme ADD COLUMN tags TEXT;
 
 let SQL=null, db=null, fileHandle=null, dbName="modele.db", viewMode='fiches';
 let dirty=false, backupTimer=null;
-let cy=null, cySvgReady=false, natureColor={}, domaineFill={}, cyNatures=[], cyDomaines=[], cyNiveaux=[], cyTags=[], cyPropsByObj={};
+let cy=null, cySvgReady=false, natureColor={}, domaineFill={}, cyNatures=[], cyDomaines=[], cyNiveaux=[], cyTags=[], cyPropsByObj={}, cyLiensByObj={};
 let cyImpact=null, impactSelectedNode=null;
 let cyLayoutAuto=true, cyImpactLayoutAuto=true;
 const CY_LARGE_GRAPH_THRESHOLD=300;
@@ -2312,7 +2319,21 @@ function loadObjetForm(uid){
   objTags=(tagsByObjet().get(row.id)||[]).slice(); el('o_tag').value=''; renderObjTags();
   setObjetEditMode(row.uid, row.nom);
 }
+// Lien externe : cliquable seulement si c'est une URL web (http/https) ; toute autre IRI (urn:, etc.)
+// reste du texte, ce qui écarte aussi les schémas javascript: ou data:.
+function safeUrl(iri){ const t=String(iri||'').trim(); return /^https?:\/\/\S+$/i.test(t) ? t : null; }
+function linkHtml(iri, label){
+  const u=safeUrl(iri);
+  return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(label||iri)}</a>` : esc(label||iri);
+}
+function renderObjLiens(uid){
+  const host=el('o_liens'); if(!host) return;
+  const rows = uid==null ? [] : exec("SELECT l.iri_externe,l.systeme_externe FROM lien_exigence l JOIN objet o ON o.id=l.objet_id WHERE o.uid=? ORDER BY l.systeme_externe,l.iri_externe",[uid]);
+  host.style.display = rows.length ? '' : 'none';
+  host.innerHTML = rows.length ? 'Liens externes : '+rows.map(r=>esc(r.systeme_externe)+' — '+linkHtml(r.iri_externe)).join(' · ') : '';
+}
 function setObjetEditMode(uid, nom){
+  renderObjLiens(uid);
   objEditUid=uid;
   const on = uid!=null;
   el('o_editHint').style.display = on ? '' : 'none';
@@ -2945,7 +2966,7 @@ function renderMgLiens(){
   rows.forEach(l=>{
     const cible = l.objet ? 'objet · '+esc(l.objet) : (l.propriete ? 'propriété · '+esc(l.propriete)+' (ancien lien)' : 'relation #'+l.relation_id);
     const tr=document.createElement('tr');
-    tr.innerHTML=`<td class="mono">${esc(l.iri_externe)}</td><td>${esc(l.systeme_externe)}</td><td>${cible}</td><td>${l.commentaire?esc(l.commentaire):''}</td>
+    tr.innerHTML=`<td class="mono">${linkHtml(l.iri_externe)}</td><td>${esc(l.systeme_externe)}</td><td>${cible}</td><td>${l.commentaire?esc(l.commentaire):''}</td>
       <td class="mgactions"><button class="btn xs danger" data-act="del" data-id="${l.id}">Supprimer</button></td>`;
     body.appendChild(tr);
   });
@@ -3140,6 +3161,9 @@ function buildCyElements(){
                       ORDER BY a.objet_id,p.nom`);
   const byObj={}; props.forEach(p=>{(byObj[p.objet_id]=byObj[p.objet_id]||[]).push(p);});
   cyPropsByObj = byObj;
+  cyLiensByObj = {};
+  exec("SELECT id,objet_id,iri_externe,systeme_externe,commentaire FROM lien_exigence WHERE objet_id IS NOT NULL ORDER BY systeme_externe,iri_externe")
+    .forEach(l=>{ (cyLiensByObj[l.objet_id]=cyLiensByObj[l.objet_id]||[]).push(l); });
 
   const rels = exec(`SELECT r.id,r.type,vb.nom,r.source_id,r.cible_id,r.card_source,r.card_cible
                      FROM relation r LEFT JOIN verbe_relation vb ON vb.id=r.verbe_id`);
@@ -3213,7 +3237,7 @@ function cySetLoopSizes(c){
 function applyCyRelLabelMode(){
   if(!cy) return;
   const on = el('cyShowRel').checked;
-  cy.batch(()=>{ cy.edges().toggleClass('rel-label', on); });
+  cy.batch(()=>{ cy.edges().not('.lien-ext').toggleClass('rel-label', on); });
 }
 
 function cyStyle(isLarge){
@@ -3245,6 +3269,12 @@ function cyStyle(isLarge){
         'color':'#5B6A78', 'text-background-color':'#E9EDEE',
         'text-background-opacity':1, 'text-background-padding':1
     } },
+    { selector:'node.ext', style:{ 'shape':'round-tag', 'width':'label', 'height':'label', 'padding':'6px',
+        'background-color':'#FFF4E0', 'border-width':1.5, 'border-style':'dashed', 'border-color':'#C77700',
+        'label':'data(label)', 'color':'#6B4200', 'font-size':9, 'text-wrap':'wrap', 'text-max-width':140,
+        'text-valign':'center', 'text-halign':'center' } },
+    { selector:'edge.lien-ext', style:{ 'width':1.3, 'line-style':'dotted', 'line-color':'#C77700',
+        'curve-style':'straight', 'target-arrow-shape':'none', 'source-arrow-shape':'none' } },
     { selector:'.dim', style:{ 'opacity':0.08 } },
     { selector:'.flt-hidden', style:{ 'display':'none' } }
   ];
@@ -3323,6 +3353,10 @@ async function renderDiagram(){
     onCyNodeSelected(evt.target);
   });
   cy.on('tap', evt=>{ if(evt.target===cy) clearCyFocus(); });
+  cy.on('tap', 'node.ext', evt=>{
+    const iri=evt.target.data('iri'), u=safeUrl(iri);
+    if(u) window.open(u,'_blank','noopener,noreferrer'); else toast("Lien externe : "+iri,"ok");
+  });
   let cyDetailTimer=null; // regroupe les select/unselect d'un cadre de sélection en un seul rendu
   cy.on('select unselect', 'node.obj', ()=>{ clearTimeout(cyDetailTimer); cyDetailTimer=setTimeout(renderCyDetail,0); });
   applyCyLabelMode();
@@ -3333,7 +3367,40 @@ async function renderDiagram(){
   if(cyActiveConfigId!=null) applyFilterConfig(cyActiveConfigId, true);
   renderCyFilterConfigs();
   fillCySearch();
+  applyCyExternalLinks();
   updateCyStats();
+}
+// Liens externes (issue #39) : un nœud par IRI, relié par un trait pointillé aux objets qu'il vise.
+// Ajoutés/retirés à la demande (case « afficher les liens externes ») : ils ne font partie ni des
+// filtres, ni des configurations enregistrées, ni du décompte des objets.
+function shortIri(iri){
+  const u=safeUrl(iri);
+  let t=iri;
+  if(u){ try{ const x=new URL(u); t=x.pathname.split('/').filter(Boolean).pop()||x.host; }catch(e){} }
+  return t.length>28 ? t.slice(0,27)+'…' : t;
+}
+function applyCyExternalLinks(){
+  if(!cy) return;
+  cy.remove(cy.elements('.ext, .lien-ext'));
+  if(!el('cyShowExt').checked){ cy.elements().removeClass('dim'); return; }
+  const idByIri=new Map(), slot={}, els=[];
+  cy.nodes('.obj').forEach(n=>{
+    const liens=cyLiensByObj[+n.id().slice(1)]||[]; if(!liens.length) return;
+    const p=n.position(), x0=p.x+n.outerWidth()/2+90;
+    liens.forEach(l=>{
+      const key=l.systeme_externe+'\u0000'+l.iri_externe;
+      if(!idByIri.has(key)){
+        const k=(slot[n.id()]=(slot[n.id()]||0)+1)-1;
+        idByIri.set(key,'x'+idByIri.size);
+        els.push({ group:'nodes', classes:'ext', position:{x:x0, y:p.y+k*42-(liens.length-1)*21},
+          data:{ id:'x'+(idByIri.size-1), iri:l.iri_externe, systeme:l.systeme_externe,
+                 label:l.systeme_externe+'\n'+shortIri(l.iri_externe) } });
+      }
+      els.push({ group:'edges', classes:'lien-ext', data:{ id:'xe'+l.id, source:n.id(), target:idByIri.get(key), label:'' } });
+    });
+  });
+  cy.add(els);
+  applyCyFilters();
 }
 function updateCyStats(){
   if(!cy) return;
@@ -3389,6 +3456,7 @@ function applyCyFilters(){
     cy.nodes('.obj').forEach(n=>n.toggleClass('flt-hidden', !okN.has(n.data('classe')) || !okD.has(n.data('domaine')) || !okS.has(n.data('statut')) || !okV.has(n.data('niveau'))
       || !n.data('tags').some(t=>okT.has(t)))); // au moins un des tags cochés
     cy.edges().forEach(e=>e.toggleClass('flt-hidden', e.source().hasClass('flt-hidden')||e.target().hasClass('flt-hidden')));
+    cy.nodes('.ext').forEach(n=>n.toggleClass('flt-hidden', n.neighborhood('node.obj').every(o=>o.hasClass('flt-hidden')))); // plus aucun objet visible : on masque aussi le lien
   });
   updateCyStats();
 }
@@ -3528,6 +3596,7 @@ function onCyNodeSelected(node){
   cy.batch(()=>{
     cy.elements().addClass('dim');
     acc.removeClass('dim');
+    acc.nodes('.obj').connectedEdges('.lien-ext').removeClass('dim').connectedNodes('.ext').removeClass('dim'); // liens externes des objets en focus
     cy.edges().removeClass('show-label');
     acc.edges().addClass('show-label');
   });
@@ -3540,11 +3609,12 @@ function clearCyFocus(){
 }
 function buildNodeDetailHtml(node, withEdit){
   const props = (cyPropsByObj[+node.id().slice(1)]||[]);
+  const liens = (cyLiensByObj[+node.id().slice(1)]||[]);
   const d = node.data();
   const disc = d.discCode ? d.discCode+(d.discNom?' — '+d.discNom:'') : null;
   const tags = (d.tags||[]).filter(t=>t!==NO_TAG);
   const meta = [d.classe, d.domaine, d.niveau, disc, STATUT_LABELS[d.statut]||d.statut].filter(Boolean).map(esc).join(' · ');
-  const rels = node.connectedEdges().map(e=>{
+  const rels = node.connectedEdges().not('.lien-ext').map(e=>{
     const sortant = e.source().id()===node.id();
     const autre = (sortant ? e.target() : e.source()).data('nom');
     const t = REL_GLYPHS[e.data('type')] || REL_GLYPHS.association;
@@ -3564,6 +3634,8 @@ function buildNodeDetailHtml(node, withEdit){
       }).join('') : `<div class="dprop"><span style="color:var(--muted);font-style:italic">aucune propriété</span></div>`)
     + `<div class="dsec">Relations</div>`
     + (rels || `<div class="dprop"><span style="color:var(--muted);font-style:italic">aucune relation</span></div>`)
+    + (liens.length ? `<div class="dsec">Liens externes</div>` + liens.map(l=>
+        `<div class="dprop"><span>${esc(l.systeme_externe)}</span><span title="${esc(l.commentaire||'')}">${linkHtml(l.iri_externe, shortIri(l.iri_externe))}</span></div>`).join('') : '')
     + `</div>`;
 }
 // Panneau de détail : fiche de tous les objets sélectionnés (Maj+clic, ou Maj+glisser pour un cadre) ;
@@ -3771,7 +3843,7 @@ function renderStaticDiagramHtml(o){
 function buildDiagramHtmlExport(){
   if(!cy) return null;
   const visibleNodes = cy.nodes('.obj').filter(n=>!n.hasClass('flt-hidden'));
-  const visibleEdges = cy.edges().filter(e=>!e.hasClass('flt-hidden'));
+  const visibleEdges = cy.edges().not('.lien-ext').filter(e=>!e.hasClass('flt-hidden'));
   const isLarge = visibleNodes.length>CY_LARGE_GRAPH_THRESHOLD;
   const cleanClasses = ele => ele.classes().filter(c=>c!=='dim'&&c!=='flt-hidden').join(' '); // pas l'etat transitoire d'un focus en cours
 
@@ -3864,10 +3936,12 @@ function doImpactSearch(){
 // iteration on reprend le voisinage fermé de la frange courante et on l'ajoute a
 // l'accumulateur — au bout de N iterations, acc contient tout ce qui est a N sauts ou moins.
 function closedNeighborhoodAtDepth(node, depth){
-  let frontier = node.closedNeighborhood();
+  // les liens externes ne comptent pas comme voisinage : deux objets reliés au même élément externe ne sont pas voisins
+  const sansExt = c=>c.not('.ext, .lien-ext');
+  let frontier = sansExt(node.closedNeighborhood());
   let acc = frontier;
   for(let i=1; i<depth; i++){
-    frontier = frontier.closedNeighborhood();
+    frontier = sansExt(frontier.closedNeighborhood());
     acc = acc.union(frontier);
   }
   return acc;
@@ -5743,6 +5817,7 @@ function wire(){
   el('cyDepth').addEventListener('change', ()=>{ if(cySelectedNode && cySelectedNode.inside()) onCyNodeSelected(cySelectedNode); });
   el('cyShowProps').addEventListener('change', applyCyLabelMode);
   el('cyShowRel').addEventListener('change', applyCyRelLabelMode);
+  el('cyShowExt').addEventListener('change', applyCyExternalLinks);
   // Manuel utilisateur
   el('btnHelp').onclick=openHelp;
   el('helpCloseBtn').onclick=closeHelp;
