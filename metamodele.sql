@@ -17,7 +17,7 @@ PRAGMA foreign_keys = ON;   -- OFF par défaut sous SQLite : à réactiver à CH
 -- Version de schéma : à incrémenter à chaque migration (nouvelle table/colonne),
 -- ici et dans SCHEMA_BASE (modea-editeur.html) en parallèle. Sert à openBytes() côté
 -- éditeur pour détecter un fichier trop ancien plutôt que de planter en silence.
-PRAGMA user_version = 11;
+PRAGMA user_version = 12;
 
 -- -----------------------------------------------------------------------------
 --  Domaine fonctionnel — regroupement métier des objets (facultatif mais utile)
@@ -577,3 +577,55 @@ CREATE TRIGGER trg_objet_tag_uid AFTER INSERT ON objet_tag FOR EACH ROW WHEN NEW
 BEGIN UPDATE objet_tag SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
 CREATE INDEX idx_objet_tag_tag ON objet_tag(tag_id);
 ALTER TABLE filtre_diagramme ADD COLUMN tags TEXT;
+
+-- v12 : correspondances entre le modèle métier et des systèmes applicatifs (SolidWorks, Class Architect…).
+-- systeme : référentiel des systèmes. element_applicatif : catalogue en lecture seule (classes et attributs
+-- du système), alimenté par import et rapproché par nom technique ; un élément disparu de la source est
+-- marqué orphelin sans être supprimé. correspondance : relie un objet OU une propriété métier à un élément
+-- applicatif (plusieurs possibles, y compris dans un même système), sans lien avec l'affectation des
+-- propriétés aux objets. uid et id comme les autres tables, pour la fusion à trois versions.
+CREATE TABLE systeme (
+    id                 INTEGER PRIMARY KEY,
+    nom                TEXT NOT NULL UNIQUE,
+    type               TEXT NOT NULL DEFAULT 'autre' CHECK (type IN ('class-architect','autre')),
+    description        TEXT,
+    source_fichier     TEXT,
+    source_version     TEXT,
+    source_importee_le TEXT
+);
+ALTER TABLE systeme ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX idx_systeme_uid ON systeme(uid);
+CREATE TRIGGER trg_systeme_uid AFTER INSERT ON systeme FOR EACH ROW WHEN NEW.uid IS NULL
+BEGIN UPDATE systeme SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
+CREATE TABLE element_applicatif (
+    id          INTEGER PRIMARY KEY,
+    systeme_id  INTEGER NOT NULL REFERENCES systeme(id) ON DELETE CASCADE,
+    genre       TEXT NOT NULL CHECK (genre IN ('classe','attribut')),
+    nom         TEXT NOT NULL,
+    titre       TEXT,
+    type_donnee TEXT,
+    parent      TEXT,
+    description TEXT,
+    orphelin    INTEGER NOT NULL DEFAULT 0 CHECK (orphelin IN (0,1)),
+    UNIQUE (systeme_id, genre, nom)
+);
+ALTER TABLE element_applicatif ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX idx_element_applicatif_uid ON element_applicatif(uid);
+CREATE TRIGGER trg_element_applicatif_uid AFTER INSERT ON element_applicatif FOR EACH ROW WHEN NEW.uid IS NULL
+BEGIN UPDATE element_applicatif SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
+CREATE TABLE correspondance (
+    id           INTEGER PRIMARY KEY,
+    objet_id     INTEGER REFERENCES objet(id) ON DELETE CASCADE,
+    propriete_id INTEGER REFERENCES propriete(id) ON DELETE CASCADE,
+    element_id   INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,
+    commentaire  TEXT,
+    cree_le      TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK ((objet_id IS NOT NULL) + (propriete_id IS NOT NULL) = 1)
+);
+ALTER TABLE correspondance ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX idx_correspondance_uid ON correspondance(uid);
+CREATE TRIGGER trg_correspondance_uid AFTER INSERT ON correspondance FOR EACH ROW WHEN NEW.uid IS NULL
+BEGIN UPDATE correspondance SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
+CREATE UNIQUE INDEX idx_correspondance_objet ON correspondance(objet_id, element_id) WHERE objet_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_correspondance_propriete ON correspondance(propriete_id, element_id) WHERE propriete_id IS NOT NULL;
+CREATE INDEX idx_correspondance_element ON correspondance(element_id);

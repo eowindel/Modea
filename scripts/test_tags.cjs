@@ -114,7 +114,7 @@ const check = (label, ok, detail = '') => {
     d.run("DROP TABLE objet_tag"); d.run("DROP TABLE tag"); d.run("ALTER TABLE filtre_diagramme DROP COLUMN tags"); d.run("PRAGMA user_version=10");
     await openBytes(d.export(),'v10.db'); d.close(); })()`);
   check('migration v10 -> v11 : version, tables, colonne',
-    q('PRAGMA user_version')[0].user_version === 11
+    q('PRAGMA user_version')[0].user_version === w.eval('SCHEMA_VERSION')
     && q("SELECT 1 n FROM pragma_table_info('objet_tag') WHERE name='uid'").length === 1
     && q("SELECT 1 n FROM pragma_table_info('tag') WHERE name='uid'").length === 1
     && q("SELECT 1 n FROM pragma_table_info('filtre_diagramme') WHERE name='tags'").length === 1);

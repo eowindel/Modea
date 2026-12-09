@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.21.0">
+<meta name="version" content="0.22.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -222,6 +222,12 @@
   .rel .arw{color:var(--accent);font-weight:600}
   .rel .card{color:var(--muted)}
   .rel .typ{color:var(--muted);font-size:10.5px}
+  .corrchip{display:inline-flex;align-items:center;gap:3px;margin:0 4px 3px 0;padding:1px 3px 1px 7px;border-radius:10px;background:#EAF2F5;border:1px solid var(--line-strong);font-family:var(--mono);font-size:11px}
+  .corrchip.orph{background:#FFF1D6;border-color:#E3B25B;font-style:italic}
+  .corrchip button{border:0;background:transparent;cursor:pointer;color:var(--muted);font-size:13px;line-height:1;padding:0 3px}
+  .corrchip button:hover{color:var(--danger)}
+  input.corradd{width:100%;min-width:110px;box-sizing:border-box;border:1px dashed var(--line-strong);border-radius:6px;padding:3px 6px;font-size:11.5px;background:transparent;font-family:inherit}
+  .corrvide{color:var(--muted);font-style:italic}
   .mgtable td.relglyph{font-family:var(--mono);font-size:14px;color:var(--accent-deep);white-space:nowrap;letter-spacing:-1px}
 
   /* ---- Chips / catalogue ---- */
@@ -479,6 +485,14 @@
             <li>Le <b>statut</b> s'affiche en badge coloré (brouillon = or, validé = vert, obsolète = gris) et se change directement dans la liste, sans ouvrir de formulaire.</li>
             <li>Au-delà de 300 résultats, seuls les 300 premiers s'affichent ; affine la recherche pour voir le reste (pensé pour rester fluide avec des milliers de lignes).</li>
             <li>Cliquer une ligne d'objet la déplie pour voir/retirer ses propriétés affectées.</li>
+          </ul>
+          <h3>Correspondances applicatives</h3>
+          <p>L'onglet <b>Correspondances</b> (Fiches) relie le modèle métier aux éléments de systèmes applicatifs (SolidWorks, 3DEXPERIENCE…), sans dupliquer leurs données.</p>
+          <ul>
+            <li><b>Systèmes et catalogue</b> : ajoute un système, puis <b>Importe son catalogue</b> depuis une base Class Architect (.sqlite) ou un fichier CSV / Excel (colonnes <code>nom</code>, <code>titre</code>, <code>genre</code> classe ou attribut, <code>type</code>, <code>parent</code>). La version de la source (tag ou commit) est conservée.</li>
+            <li><b>Réimport</b> : les éléments sont rapprochés par nom technique. Un élément qui n'est plus dans la source devient <i>orphelin</i> (signalé en italique) sans perdre ses correspondances ; « Retirer les orphelins » les nettoie.</li>
+            <li><b>Matrice</b> : une ligne par propriété (ou objet) métier, une colonne par système. Tape un nom dans « + ajouter » pour relier ; une propriété peut viser plusieurs éléments d'un même système, et la correspondance est indépendante de l'affectation des propriétés aux objets. Une propriété se relie à des attributs, un objet à des classes.</li>
+            <li>Filtres « sans correspondance » et « avec un élément orphelin », et export CSV de la matrice. Le catalogue d'un système peut être filtré sur les éléments sans correspondant métier.</li>
           </ul>
         </section>
 
@@ -858,6 +872,7 @@
           <button class="segbtn" id="subProps" aria-selected="false">Propriétés</button>
           <button class="segbtn" id="subRels" aria-selected="false">Relations</button>
           <button class="segbtn" id="subLiens" aria-selected="false">Liens externes</button>
+          <button class="segbtn" id="subCorr" aria-selected="false">Correspondances</button>
           <button class="segbtn" id="subRef" aria-selected="false">Référentiels</button>
         </div>
 
@@ -917,6 +932,52 @@
             <tbody id="mgExBody"></tbody>
           </table></div>
           <p class="mgmsg" id="mgExMsg"></p>
+        </div>
+
+        <div id="subViewCorr" class="hidden">
+          <p class="hint" style="margin-top:0">Relie chaque propriété (ou objet) du modèle métier à un ou plusieurs éléments d'un système applicatif : une colonne par système. Les éléments proposés viennent du catalogue du système (section « Systèmes et catalogue » ci-dessous).</p>
+          <div class="mgbar">
+            <select id="corrKind"><option value="propriete">Propriétés</option><option value="objet">Objets</option></select>
+            <input type="text" id="corrSearch" placeholder="Rechercher (nom métier, nom applicatif)…">
+            <select id="corrFilter"><option value="">Toutes les lignes</option><option value="sans">Sans correspondance</option><option value="orphelin">Avec un élément orphelin</option></select>
+            <span class="mgcount" id="corrCount"></span>
+            <button class="btn ghost sm" id="corrExport">Exporter en CSV</button>
+          </div>
+          <div class="mgtablewrap"><table class="mgtable" id="corrTable">
+            <thead id="corrHead"></thead>
+            <tbody id="corrBody"></tbody>
+          </table></div>
+          <p class="mgmsg" id="corrMsg"></p>
+          <div id="corrDatalists"></div>
+
+          <details id="corrSystemes" style="margin-top:14px">
+            <summary style="cursor:pointer;font-weight:600">Systèmes et catalogue applicatif</summary>
+            <p class="hint">Un système est une application (SolidWorks, 3DEXPERIENCE…). Son catalogue est importé depuis une base <b>Class Architect</b> (fichier .sqlite) ou depuis un fichier CSV / Excel aux colonnes <code>nom</code> (obligatoire), <code>titre</code>, <code>genre</code> (classe ou attribut), <code>type</code>, <code>parent</code>, <code>description</code>. Un réimport met à jour par nom technique ; ce qui n'est plus dans la source est marqué orphelin (les correspondances sont conservées).</p>
+            <div class="mgbar">
+              <input type="text" id="corrSysNom" placeholder="Nom du nouveau système (ex : SolidWorks)" autocomplete="off">
+              <select id="corrSysType"><option value="autre">Autre application</option><option value="class-architect">Class Architect (3DEXPERIENCE)</option></select>
+              <button class="btn primary sm" id="corrSysAdd">Ajouter le système</button>
+            </div>
+            <div class="mgtablewrap"><table class="mgtable">
+              <thead><tr><th>Système</th><th>Dernier import</th><th>Éléments</th><th>Orphelins</th><th></th></tr></thead>
+              <tbody id="corrSysBody"></tbody>
+            </table></div>
+            <p class="mgmsg" id="corrImportMsg"></p>
+            <input type="file" id="fileCorr" accept=".sqlite,.sqlite3,.db,.csv,.tsv,.txt,.xlsx" class="hidden">
+
+            <h4 style="margin:14px 0 6px">Catalogue d'un système</h4>
+            <div class="mgbar">
+              <select id="corrCatSys"></select>
+              <input type="text" id="corrCatSearch" placeholder="Rechercher (nom, titre)…">
+              <select id="corrCatFilter"><option value="">Tous les éléments</option><option value="sans">Sans correspondant métier</option><option value="orphelin">Orphelins</option></select>
+              <span class="mgcount" id="corrCatCount"></span>
+            </div>
+            <div class="mgtablewrap"><table class="mgtable">
+              <thead><tr><th>Nom technique</th><th>Genre</th><th>Titre</th><th>Type</th><th>Parent</th><th>Correspondances</th></tr></thead>
+              <tbody id="corrCatBody"></tbody>
+            </table></div>
+            <p class="mgmsg" id="corrCatMsg"></p>
+          </details>
         </div>
 
         <div id="subViewRef" class="hidden">
@@ -1166,11 +1227,16 @@ const REL_GLYPHS = {
 const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
-const SCHEMA_VERSION = 11; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.21'; // à incrémenter à chaque commit taggé
+const SCHEMA_VERSION = 12; // à incrémenter ici ET dans metamodele.sql à chaque migration
+const APP_VERSION = 'v0.22'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.22', date:'2026-12-09', items:[
+    "Nouvel onglet Fiches › Correspondances : relie les propriétés (et les objets) du modèle métier aux éléments de systèmes applicatifs (SolidWorks, 3DEXPERIENCE…), sans recopier leurs données. Une propriété métier peut viser plusieurs éléments d'un même système ; la vue est une matrice, une ligne par propriété (ou objet), une colonne par système.",
+    "Systèmes et catalogue : on importe le catalogue d'un système depuis une base Class Architect (.sqlite, classes et attributs) ou depuis un fichier CSV / Excel. Un réimport met à jour par nom technique ; ce qui n'existe plus dans la source est marqué orphelin sans perdre ses correspondances. La version de la source (tag ou commit) est conservée.",
+    "La matrice se filtre (sans correspondance, avec un élément orphelin), se recherche et s'exporte en CSV ; le catalogue d'un système montre les éléments sans correspondant métier. Les correspondances suivent l'enregistrement et la fusion GitLab / GitHub comme le reste du modèle (nouvelle version du fichier : les anciens modèles sont mis à niveau à l'ouverture)."
+  ]},
   { version:'v0.21', date:'2026-12-09', items:[
     "Liens externes : quand l'élément externe est une adresse web (http ou https), elle est maintenant cliquable et s'ouvre dans un nouvel onglet — dans la liste des liens externes, dans la fiche de l'objet en modification et dans le panneau de détail du diagramme. Les autres identifiants restent du simple texte.",
     "Diagramme : nouvelle case « afficher les liens externes ». Elle fait apparaître, à côté des objets concernés, un repère par élément externe (système et identifiant) relié par un trait pointillé ; un clic sur ce repère ouvre l'adresse. Décochée par défaut. Ces repères suivent les filtres (ils disparaissent avec leurs objets) et ne comptent pas comme voisins en mode focus.",
@@ -1704,6 +1770,58 @@ CREATE TRIGGER trg_objet_tag_uid AFTER INSERT ON objet_tag FOR EACH ROW WHEN NEW
 BEGIN UPDATE objet_tag SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
 CREATE INDEX idx_objet_tag_tag ON objet_tag(tag_id);
 ALTER TABLE filtre_diagramme ADD COLUMN tags TEXT;
+
+-- v12 : correspondances entre le modèle métier et des systèmes applicatifs (SolidWorks, Class Architect…).
+-- systeme : référentiel des systèmes. element_applicatif : catalogue en lecture seule (classes et attributs
+-- du système), alimenté par import et rapproché par nom technique ; un élément disparu de la source est
+-- marqué orphelin sans être supprimé. correspondance : relie un objet OU une propriété métier à un élément
+-- applicatif (plusieurs possibles, y compris dans un même système), sans lien avec l'affectation des
+-- propriétés aux objets. uid et id comme les autres tables, pour la fusion à trois versions.
+CREATE TABLE systeme (
+    id                 INTEGER PRIMARY KEY,
+    nom                TEXT NOT NULL UNIQUE,
+    type               TEXT NOT NULL DEFAULT 'autre' CHECK (type IN ('class-architect','autre')),
+    description        TEXT,
+    source_fichier     TEXT,
+    source_version     TEXT,
+    source_importee_le TEXT
+);
+ALTER TABLE systeme ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX idx_systeme_uid ON systeme(uid);
+CREATE TRIGGER trg_systeme_uid AFTER INSERT ON systeme FOR EACH ROW WHEN NEW.uid IS NULL
+BEGIN UPDATE systeme SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
+CREATE TABLE element_applicatif (
+    id          INTEGER PRIMARY KEY,
+    systeme_id  INTEGER NOT NULL REFERENCES systeme(id) ON DELETE CASCADE,
+    genre       TEXT NOT NULL CHECK (genre IN ('classe','attribut')),
+    nom         TEXT NOT NULL,
+    titre       TEXT,
+    type_donnee TEXT,
+    parent      TEXT,
+    description TEXT,
+    orphelin    INTEGER NOT NULL DEFAULT 0 CHECK (orphelin IN (0,1)),
+    UNIQUE (systeme_id, genre, nom)
+);
+ALTER TABLE element_applicatif ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX idx_element_applicatif_uid ON element_applicatif(uid);
+CREATE TRIGGER trg_element_applicatif_uid AFTER INSERT ON element_applicatif FOR EACH ROW WHEN NEW.uid IS NULL
+BEGIN UPDATE element_applicatif SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
+CREATE TABLE correspondance (
+    id           INTEGER PRIMARY KEY,
+    objet_id     INTEGER REFERENCES objet(id) ON DELETE CASCADE,
+    propriete_id INTEGER REFERENCES propriete(id) ON DELETE CASCADE,
+    element_id   INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,
+    commentaire  TEXT,
+    cree_le      TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK ((objet_id IS NOT NULL) + (propriete_id IS NOT NULL) = 1)
+);
+ALTER TABLE correspondance ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX idx_correspondance_uid ON correspondance(uid);
+CREATE TRIGGER trg_correspondance_uid AFTER INSERT ON correspondance FOR EACH ROW WHEN NEW.uid IS NULL
+BEGIN UPDATE correspondance SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
+CREATE UNIQUE INDEX idx_correspondance_objet ON correspondance(objet_id, element_id) WHERE objet_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_correspondance_propriete ON correspondance(propriete_id, element_id) WHERE propriete_id IS NOT NULL;
+CREATE INDEX idx_correspondance_element ON correspondance(element_id);
 `;
 
 let SQL=null, db=null, fileHandle=null, dbName="modele.db", viewMode='fiches';
@@ -2117,7 +2235,7 @@ function ensureSaisieViews(d){
 }
 // Tables dont chaque ligne porte un identifiant stable (uid), dans l'ordre d'affichage des résumés
 const UID_TABLES = ['objet','propriete','applicabilite','relation','verbe_relation','contrainte','domaine','classe_objet',
-  'discipline','niveau_detail','tag','objet_tag','type_enumere','valeur_enumeree','grandeur_physique','unite','lien_exigence','filtre_diagramme'];
+  'discipline','niveau_detail','tag','objet_tag','type_enumere','valeur_enumeree','grandeur_physique','unite','lien_exigence','filtre_diagramme','systeme','element_applicatif','correspondance'];
 /* v6 -> v7 (idempotent) : table meta + colonne uid. Les uid des lignes existantes sont
    déterministes (« objet-12 ») : deux personnes qui migrent la même base v6 obtiennent les
    mêmes, ce qui permet de comparer ou fusionner leurs versions. Les lignes créées ensuite
@@ -2171,8 +2289,35 @@ function migrateV11(d){
   d.run("CREATE INDEX IF NOT EXISTS idx_objet_tag_tag ON objet_tag(tag_id)");
   if(cols('filtre_diagramme').length && !cols('filtre_diagramme').includes('tags')) d.run("ALTER TABLE filtre_diagramme ADD COLUMN tags TEXT");
 }
+/* v11 -> v12 (idempotent) : systèmes applicatifs, catalogue d'éléments et correspondances. */
+function migrateV12(d){
+  const cols=t=>(d.exec("PRAGMA table_info("+t+")")[0]||{values:[]}).values.map(v=>v[1]);
+  const uid=t=>{
+    if(!cols(t).includes('uid')) d.run("ALTER TABLE "+t+" ADD COLUMN uid TEXT");
+    d.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_"+t+"_uid ON "+t+"(uid)");
+    d.run("CREATE TRIGGER IF NOT EXISTS trg_"+t+"_uid AFTER INSERT ON "+t+" FOR EACH ROW WHEN NEW.uid IS NULL\n"
+      +"BEGIN UPDATE "+t+" SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END");
+  };
+  d.run("CREATE TABLE IF NOT EXISTS systeme (\n    id INTEGER PRIMARY KEY,\n    nom TEXT NOT NULL UNIQUE,\n"
+    +"    type TEXT NOT NULL DEFAULT 'autre' CHECK (type IN ('class-architect','autre')),\n    description TEXT,\n"
+    +"    source_fichier TEXT,\n    source_version TEXT,\n    source_importee_le TEXT\n)");
+  uid('systeme');
+  d.run("CREATE TABLE IF NOT EXISTS element_applicatif (\n    id INTEGER PRIMARY KEY,\n"
+    +"    systeme_id INTEGER NOT NULL REFERENCES systeme(id) ON DELETE CASCADE,\n"
+    +"    genre TEXT NOT NULL CHECK (genre IN ('classe','attribut')),\n    nom TEXT NOT NULL,\n    titre TEXT,\n    type_donnee TEXT,\n"
+    +"    parent TEXT,\n    description TEXT,\n    orphelin INTEGER NOT NULL DEFAULT 0 CHECK (orphelin IN (0,1)),\n    UNIQUE (systeme_id, genre, nom)\n)");
+  uid('element_applicatif');
+  d.run("CREATE TABLE IF NOT EXISTS correspondance (\n    id INTEGER PRIMARY KEY,\n"
+    +"    objet_id INTEGER REFERENCES objet(id) ON DELETE CASCADE,\n    propriete_id INTEGER REFERENCES propriete(id) ON DELETE CASCADE,\n"
+    +"    element_id INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,\n    commentaire TEXT,\n"
+    +"    cree_le TEXT NOT NULL DEFAULT (datetime('now')),\n    CHECK ((objet_id IS NOT NULL) + (propriete_id IS NOT NULL) = 1)\n)");
+  uid('correspondance');
+  d.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_correspondance_objet ON correspondance(objet_id, element_id) WHERE objet_id IS NOT NULL");
+  d.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_correspondance_propriete ON correspondance(propriete_id, element_id) WHERE propriete_id IS NOT NULL");
+  d.run("CREATE INDEX IF NOT EXISTS idx_correspondance_element ON correspondance(element_id)");
+}
 // Met une base (ouverte, ou version GitLab à comparer/fusionner) au schéma courant
-function migrateSchema(d){ migrateV7(d); migrateV8(d); migrateV9(d); migrateV10(d); migrateV11(d); }
+function migrateSchema(d){ migrateV7(d); migrateV8(d); migrateV9(d); migrateV10(d); migrateV11(d); migrateV12(d); }
 async function openBytes(bytes,name){
   await ensureSql();
   glDetach(); // un modèle ouvert depuis le disque n'est relié à GitLab que si glOpen le relie ensuite
@@ -2195,7 +2340,7 @@ async function openBytes(bytes,name){
     // passés par ce garde-fou avant l'introduction du filtre par statut dans le diagramme)
     const filtreCols = exec("PRAGMA table_info(filtre_diagramme)").map(c=>c.name);
     if(!filtreCols.includes('statuts')){ run("ALTER TABLE filtre_diagramme ADD COLUMN statuts TEXT"); }
-    migrateSchema(db); // v6 -> v7 : table meta + uid ; v7 -> v8 : nom technique des relations ; v8 -> v9 : disposition des configurations ; v9 -> v10 : niveau de détail ; v10 -> v11 : tags
+    migrateSchema(db); // v6 -> v7 : table meta + uid ; v7 -> v8 : nom technique des relations ; v8 -> v9 : disposition des configurations ; v9 -> v10 : niveau de détail ; v10 -> v11 : tags ; v11 -> v12 : correspondances applicatives
     run("PRAGMA user_version = "+SCHEMA_VERSION); // schéma déjà à jour, juste jamais marqué : on rattrape la version au vol
   }
   const rep=repairOrphans();
@@ -2422,7 +2567,8 @@ function deleteObjet(id){
   const row=exec("SELECT nom FROM objet WHERE id=?",[id])[0]; if(!row) return;
   const na=exec("SELECT COUNT(*) n FROM applicabilite WHERE objet_id=?",[id])[0].n;
   const nr=exec("SELECT COUNT(*) n FROM relation WHERE source_id=? OR cible_id=?",[id,id])[0].n;
-  const detail=[na?na+" affectation(s) de propriété":null, nr?nr+" relation(s)":null].filter(Boolean).join(" et ");
+  const nco=exec("SELECT COUNT(*) n FROM correspondance WHERE objet_id=?",[id])[0].n;
+  const detail=[na?na+" affectation(s) de propriété":null, nr?nr+" relation(s)":null, nco?nco+" correspondance(s) applicative(s)":null].filter(Boolean).join(" et ");
   const msg="Supprimer « "+row.nom+" » ?"+(detail?" Cela retirera aussi "+detail+".":"");
   if(!confirm(msg)) return;
   const uid=(exec("SELECT uid FROM objet WHERE id=?",[id])[0]||{}).uid;
@@ -2433,7 +2579,8 @@ function deleteObjet(id){
 function deleteProp(id){
   const row=exec("SELECT nom FROM propriete WHERE id=?",[id])[0]; if(!row) return;
   const n=exec("SELECT COUNT(*) n FROM applicabilite WHERE propriete_id=?",[id])[0].n;
-  const msg="Supprimer « "+row.nom+" » ?"+(n?" Elle sera retirée des "+n+" objet(s) qui l'utilisent.":"");
+  const nco=exec("SELECT COUNT(*) n FROM correspondance WHERE propriete_id=?",[id])[0].n;
+  const msg="Supprimer « "+row.nom+" » ?"+(n?" Elle sera retirée des "+n+" objet(s) qui l'utilisent.":"")+(nco?" Ses "+nco+" correspondance(s) applicative(s) seront supprimées.":"");
   if(!confirm(msg)) return;
   const uid=(exec("SELECT uid FROM propriete WHERE id=?",[id])[0]||{}).uid;
   run("DELETE FROM propriete WHERE id=?",[id]);
@@ -2784,7 +2931,7 @@ function refreshAll(){
   fillFilterSelect('mgRelType', REL_TYPES, 'Tous types');
   [...el('mgRelType').options].forEach(o=>{ if(o.value) o.textContent=relGlyph(o.value).court+'  '+relGlyph(o.value).lib; });
 
-  renderMgObjets(); renderMgProps(); renderMgRels(); renderMgLiens(); renderRefTables(); updateRelPreview();
+  renderMgObjets(); renderMgProps(); renderMgRels(); renderMgLiens(); renderCorrespondances(); renderRefTables(); updateRelPreview();
   renderValuesFor(v('pv_nom'));
   if(v('p_type')==='grandeur') renderUnitesFor(v('p_grandeur'));
   if(viewMode==='diagram') renderDiagram();
@@ -2950,6 +3097,239 @@ function renderMgRels(){
   el('mgRelMsg').textContent = total>MG_MAX_ROWS ? MG_MAX_ROWS+' affichées sur '+total+' — affine la recherche pour voir le reste.' : '';
 }
 
+/* ---- Correspondances métier <-> systèmes applicatifs (issue #40) ---- */
+// Liste d'éléments rapprochés par (système, genre, nom technique). Les noms sont sensibles à la casse,
+// comme dans Class Architect.
+function corrKind(){ return v('corrKind')==='objet' ? 'objet' : 'propriete'; }
+function corrGenreOf(kind){ return kind==='objet' ? 'classe' : 'attribut'; }
+function corrMatrixData(){
+  const kind=corrKind(), col=kind==='objet'?'objet_id':'propriete_id';
+  const systemes=exec("SELECT id,nom FROM systeme ORDER BY nom COLLATE NOCASE");
+  const lignes=exec("SELECT id,nom FROM "+kind+" ORDER BY nom COLLATE NOCASE");
+  const map=new Map(); // ligne -> système -> [{cid,nom,titre,orphelin}]
+  exec("SELECT c.id cid, c."+col+" rid, e.systeme_id sid, e.nom, e.titre, e.orphelin FROM correspondance c JOIN element_applicatif e ON e.id=c.element_id WHERE c."+col+" IS NOT NULL ORDER BY e.nom")
+    .forEach(r=>{ if(!map.has(r.rid)) map.set(r.rid,new Map()); const m=map.get(r.rid); if(!m.has(r.sid)) m.set(r.sid,[]); m.get(r.sid).push(r); });
+  return {kind,systemes,lignes,map};
+}
+function corrFilteredLignes(d){
+  const q=v('corrSearch').trim().toLowerCase(), f=v('corrFilter');
+  return d.lignes.filter(l=>{
+    const cells=d.map.get(l.id); const all=cells?[...cells.values()].flat():[];
+    if(f==='sans' && all.length) return false;
+    if(f==='orphelin' && !all.some(x=>x.orphelin)) return false;
+    if(q && !(l.nom.toLowerCase().includes(q) || all.some(x=>x.nom.toLowerCase().includes(q) || (x.titre||'').toLowerCase().includes(q)))) return false;
+    return true;
+  });
+}
+function renderCorrespondances(){
+  if(!el('corrBody') || !db) return;
+  const d=corrMatrixData(), kind=d.kind;
+  const lignes=corrFilteredLignes(d), shown=lignes.slice(0,MG_MAX_ROWS);
+  el('corrHead').innerHTML='<tr><th>'+(kind==='objet'?'Objet':'Propriété')+' (métier)</th>'+d.systemes.map(s=>'<th>'+esc(s.nom)+'</th>').join('')+'</tr>';
+  // un datalist par système : les éléments du genre visé (classes pour un objet, attributs pour une propriété), hors orphelins
+  el('corrDatalists').innerHTML=d.systemes.map(s=>'<datalist id="dl_corr_'+s.id+'">'
+    +exec("SELECT nom,titre FROM element_applicatif WHERE systeme_id=? AND genre=? AND orphelin=0 ORDER BY nom",[s.id,corrGenreOf(kind)])
+      .map(e=>'<option value="'+esc(e.nom)+'">'+esc(e.titre||'')+'</option>').join('')+'</datalist>').join('');
+  const body=el('corrBody'); body.innerHTML='';
+  if(!d.systemes.length) body.innerHTML='<tr><td class="noprops">Aucun système : ajoute-en un dans « Systèmes et catalogue applicatif » ci-dessous.</td></tr>';
+  else if(!shown.length) body.innerHTML='<tr><td colspan="'+(d.systemes.length+1)+'" class="noprops">Aucune ligne.</td></tr>';
+  else shown.forEach(l=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML='<td class="mgname">'+esc(l.nom)+'</td>'+d.systemes.map(s=>{
+      const items=(d.map.get(l.id)||new Map()).get(s.id)||[];
+      return '<td>'+items.map(x=>'<span class="corrchip'+(x.orphelin?' orph':'')+'" title="'+esc((x.titre?x.titre+' — ':'')+(x.orphelin?'orphelin : absent de la dernière source importée':''))+'"><span>'+esc(x.nom)+'</span>'
+        +'<button type="button" data-act="rm" data-id="'+x.cid+'" title="Retirer cette correspondance">×</button></span>').join('')
+        +'<input type="text" class="corradd" list="dl_corr_'+s.id+'" data-rid="'+l.id+'" data-sid="'+s.id+'" placeholder="+ ajouter" autocomplete="off"></td>';
+    }).join('');
+    body.appendChild(tr);
+  });
+  el('corrCount').textContent=lignes.length+' ligne'+(lignes.length>1?'s':'');
+  el('corrMsg').textContent=lignes.length>MG_MAX_ROWS ? MG_MAX_ROWS+' affichées sur '+lignes.length+' — affine la recherche pour voir le reste.' : '';
+  renderCorrSystemes();
+}
+function addCorrespondance(rid, sid, nom){
+  nom=(nom||'').trim(); if(!nom) return;
+  const kind=corrKind(), genre=corrGenreOf(kind);
+  const sys=exec("SELECT nom FROM systeme WHERE id=?",[sid])[0];
+  const e=exec("SELECT id,orphelin FROM element_applicatif WHERE systeme_id=? AND genre=? AND nom=?",[sid,genre,nom])[0]
+       || exec("SELECT id,orphelin FROM element_applicatif WHERE systeme_id=? AND genre=? AND nom=? COLLATE NOCASE",[sid,genre,nom])[0];
+  if(!e) return toast("« "+nom+" » n'est pas "+(genre==='classe'?'une classe':'un attribut')+" du catalogue de « "+sys.nom+" » : importe ou mets à jour le catalogue.","err");
+  try{
+    run("INSERT INTO correspondance("+(kind==='objet'?'objet_id':'propriete_id')+",element_id) VALUES (?,?)",[rid,e.id]);
+    renderCorrespondances();
+  }catch(err){ toast(/UNIQUE/.test(String(err.message||err)) ? "Cette correspondance existe déjà." : friendly(err),"err"); }
+}
+function removeCorrespondance(id){
+  run("DELETE FROM correspondance WHERE id=?",[id]); renderCorrespondances();
+}
+function csvField(x){ x=String(x==null?'':x); return /[";\r\n]/.test(x) ? '"'+x.replace(/"/g,'""')+'"' : x; }
+function exportCorrespondancesCsv(){
+  const d=corrMatrixData(); if(!d.systemes.length) return toast("Aucun système à exporter","err");
+  const lignes=corrFilteredLignes(d);
+  const out=[[d.kind==='objet'?'Objet':'Propriété',...d.systemes.map(s=>s.nom)].map(csvField).join(';')];
+  lignes.forEach(l=>out.push([l.nom,...d.systemes.map(s=>((d.map.get(l.id)||new Map()).get(s.id)||[]).map(x=>x.nom+(x.orphelin?' (orphelin)':'')).join(' | '))].map(csvField).join(';')));
+  downloadText('correspondances-'+d.kind+'s.csv','﻿'+out.join('\r\n'),'text/csv;charset=utf-8');
+}
+
+/* -- systèmes et catalogue -- */
+function renderCorrSystemes(){
+  const rows=exec(`SELECT s.id,s.nom,s.type,s.source_fichier,s.source_version,s.source_importee_le,
+      (SELECT COUNT(*) FROM element_applicatif e WHERE e.systeme_id=s.id) n,
+      (SELECT COUNT(*) FROM element_applicatif e WHERE e.systeme_id=s.id AND e.orphelin=1) orph
+      FROM systeme s ORDER BY s.nom COLLATE NOCASE`);
+  const body=el('corrSysBody'); body.innerHTML='';
+  if(!rows.length) body.innerHTML='<tr><td colspan="5" class="noprops">Aucun système.</td></tr>';
+  rows.forEach(s=>{
+    const tr=document.createElement('tr');
+    const src=s.source_importee_le ? esc(s.source_fichier||'?')+(s.source_version?' · version '+esc(s.source_version):'')+' · '+esc(String(s.source_importee_le).slice(0,10)) : '<span class="corrvide">jamais importé</span>';
+    tr.innerHTML=`<td><span class="mgname">${esc(s.nom)}</span><br><span class="mgdef">${s.type==='class-architect'?'Class Architect':'autre application'}</span></td><td>${src}</td><td>${s.n}</td><td>${s.orph||''}</td>
+      <td class="mgactions"><button class="btn xs ghost" data-act="import" data-id="${s.id}">Importer le catalogue…</button>
+      ${s.orph?`<button class="btn xs ghost" data-act="orph" data-id="${s.id}">Retirer les orphelins</button>`:''}
+      <button class="btn xs danger" data-act="del" data-id="${s.id}">Supprimer</button></td>`;
+    body.appendChild(tr);
+  });
+  const sel=el('corrCatSys'), cur=sel.value;
+  sel.innerHTML=rows.map(s=>`<option value="${s.id}">${esc(s.nom)}</option>`).join('');
+  if(cur && rows.some(s=>String(s.id)===cur)) sel.value=cur;
+  renderCorrCatalogue();
+}
+function renderCorrCatalogue(){
+  const sid=+v('corrCatSys'); const body=el('corrCatBody'); body.innerHTML='';
+  if(!sid){ el('corrCatCount').textContent=''; el('corrCatMsg').textContent=''; return; }
+  const q=v('corrCatSearch').trim(), f=v('corrCatFilter');
+  const where=['e.systeme_id=?']; const params=[sid];
+  if(q){ where.push("(e.nom LIKE ? OR e.titre LIKE ?)"); params.push('%'+q+'%','%'+q+'%'); }
+  if(f==='sans') where.push("NOT EXISTS (SELECT 1 FROM correspondance c WHERE c.element_id=e.id)");
+  if(f==='orphelin') where.push("e.orphelin=1");
+  const w=where.join(' AND ');
+  const total=exec("SELECT COUNT(*) n FROM element_applicatif e WHERE "+w,params)[0].n;
+  const rows=exec(`SELECT e.*, (SELECT COUNT(*) FROM correspondance c WHERE c.element_id=e.id) nc FROM element_applicatif e WHERE ${w} ORDER BY e.genre, e.nom LIMIT ${MG_MAX_ROWS}`,params);
+  if(!rows.length) body.innerHTML='<tr><td colspan="6" class="noprops">Aucun élément.</td></tr>';
+  rows.forEach(e=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td class="mgname">${esc(e.nom)}${e.orphelin?' <span class="mgdef">(orphelin)</span>':''}</td><td>${esc(e.genre)}</td><td>${esc(e.titre||'')}</td><td>${esc(e.type_donnee||'')}</td><td class="mono">${esc(e.parent||'')}</td><td>${e.nc||''}</td>`;
+    body.appendChild(tr);
+  });
+  el('corrCatCount').textContent=total+' élément'+(total>1?'s':'');
+  el('corrCatMsg').textContent=total>MG_MAX_ROWS ? MG_MAX_ROWS+' affichés sur '+total+' — affine la recherche pour voir le reste.' : '';
+}
+function addSysteme(){
+  const nom=v('corrSysNom').trim(); if(!nom) return toast("Donne un nom au système","err");
+  try{ run("INSERT INTO systeme(nom,type) VALUES (?,?)",[nom,v('corrSysType')]); clear(['corrSysNom']); renderCorrespondances(); toast("Système « "+nom+" » ajouté. Importe maintenant son catalogue.","ok"); }
+  catch(e){ toast(/UNIQUE/.test(String(e.message||e)) ? "Un système porte déjà ce nom." : friendly(e),"err"); }
+}
+function deleteSysteme(id){
+  const s=exec("SELECT nom FROM systeme WHERE id=?",[id])[0]; if(!s) return;
+  const ne=exec("SELECT COUNT(*) n FROM element_applicatif WHERE systeme_id=?",[id])[0].n;
+  const nc=exec("SELECT COUNT(*) n FROM correspondance WHERE element_id IN (SELECT id FROM element_applicatif WHERE systeme_id=?)",[id])[0].n;
+  if(!confirm("Supprimer le système « "+s.nom+" » ?"+(ne?" Cela retirera aussi son catalogue ("+ne+" élément(s))"+(nc?" et "+nc+" correspondance(s).":"."):""))) return;
+  run("DELETE FROM systeme WHERE id=?",[id]); toast("Système « "+s.nom+" » supprimé","ok"); renderCorrespondances();
+}
+function removeOrphans(id){
+  const s=exec("SELECT nom FROM systeme WHERE id=?",[id])[0]; if(!s) return;
+  const ne=exec("SELECT COUNT(*) n FROM element_applicatif WHERE systeme_id=? AND orphelin=1",[id])[0].n;
+  const nc=exec("SELECT COUNT(*) n FROM correspondance WHERE element_id IN (SELECT id FROM element_applicatif WHERE systeme_id=? AND orphelin=1)",[id])[0].n;
+  if(!confirm("Retirer les "+ne+" élément(s) orphelin(s) de « "+s.nom+" » ?"+(nc?" Les "+nc+" correspondance(s) qui les utilisent seront supprimées aussi.":""))) return;
+  run("DELETE FROM element_applicatif WHERE systeme_id=? AND orphelin=1",[id]); toast(ne+" orphelin(s) retiré(s)","ok"); renderCorrespondances();
+}
+
+/* -- import du catalogue : base Class Architect (.sqlite), CSV ou Excel -- */
+function parseCsv(text){
+  text=text.replace(/^﻿/,'');
+  const first=text.split(/\r?\n/,1)[0]||'';
+  const delim=[';','\t',','].map(d=>[d,first.split(d).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const rows=[]; let row=[], cell='', q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){ cell+='"'; i++; } else q=false; } else cell+=c; }
+    else if(c==='"') q=true;
+    else if(c===delim){ row.push(cell); cell=''; }
+    else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[i+1]==='\n') i++; row.push(cell); rows.push(row); row=[]; cell=''; }
+    else cell+=c;
+  }
+  if(cell!==''||row.length){ row.push(cell); rows.push(row); }
+  return rows;
+}
+const CATALOGUE_COLS = { nom:['nom','nom technique','technical_name','technical name','name'], titre:['titre','title','libelle','label'],
+  genre:['genre','kind','categorie'], type_donnee:['type','type de donnee','data_type','type_donnee'], parent:['parent','parent technique'], description:['description'] };
+function rowsToElements(rows){
+  const norm=h=>String(h||'').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toLowerCase();
+  const hi=rows.findIndex(r=>r.some(c=>String(c).trim()!==''));
+  if(hi<0) throw new Error("Le fichier est vide.");
+  const head=rows[hi].map(norm), idx={};
+  for(const [k,names] of Object.entries(CATALOGUE_COLS)){ const i=head.findIndex(h=>names.includes(h)); if(i>=0) idx[k]=i; }
+  if(idx.nom==null) throw new Error("Colonne « nom » introuvable (en-têtes reconnus : nom, nom technique, technical_name, name).");
+  const out=new Map();
+  for(const r of rows.slice(hi+1)){
+    const g=k=>idx[k]==null ? '' : String(r[idx[k]]==null?'':r[idx[k]]).trim();
+    const nom=g('nom'); if(!nom) continue;
+    const genre=/class/i.test(g('genre')) ? 'classe' : 'attribut';
+    out.set(genre+'\u0000'+nom,{genre,nom,titre:g('titre')||null,type_donnee:g('type_donnee')||null,parent:g('parent')||null,description:g('description')||null});
+  }
+  return [...out.values()];
+}
+async function readClassArchitect(bytes){
+  await ensureSql();
+  const src=new SQL.Database(bytes);
+  try{
+    const q=sql=>{ const st=src.prepare(sql), o=[]; while(st.step()) o.push(st.getAsObject()); st.free(); return o; };
+    const tabs=new Set(q("SELECT name FROM sqlite_master WHERE type='table'").map(r=>r.name));
+    if(!tabs.has('classification_node') || !tabs.has('attribute_definition'))
+      throw new Error("Ce fichier SQLite n'est pas une base Class Architect (tables classification_node et attribute_definition absentes).");
+    const classes=q(`SELECT n.technical_name nom, n.title titre, n.description, p.technical_name parent
+                     FROM classification_node n LEFT JOIN classification_node p ON p.id=n.parent_id WHERE n.kind='CLASS'`)
+      .map(r=>({genre:'classe',nom:r.nom,titre:r.titre||null,type_donnee:null,parent:r.parent||null,description:r.description||null}));
+    const titres=new Map();
+    if(tabs.has('localized_text')) q("SELECT attribute_id id, text FROM localized_text WHERE attribute_id IS NOT NULL AND field='label' AND locale='fr'").forEach(r=>titres.set(r.id,r.text));
+    const attrs=q("SELECT id,technical_name nom,data_type,description FROM attribute_definition")
+      .map(r=>({genre:'attribut',nom:r.nom,titre:titres.get(r.id)||null,type_donnee:r.data_type||null,parent:null,description:r.description||null}));
+    const ver=tabs.has('meta') ? (q("SELECT value FROM meta WHERE key='gitlab.base_commit'")[0]||{}).value : null;
+    return {items:[...classes,...attrs], versionSuggeree:ver?String(ver).slice(0,8):''};
+  }finally{ src.close(); }
+}
+function importCatalogue(sid, items, fichier, version){
+  const sys=exec("SELECT nom FROM systeme WHERE id=?",[sid])[0];
+  const cur=new Map(exec("SELECT * FROM element_applicatif WHERE systeme_id=?",[sid]).map(e=>[e.genre+'\u0000'+e.nom,e]));
+  const seen=new Set(); let ajoutes=0, modifies=0, nouveauxOrph=0, repris=0;
+  run("SAVEPOINT import_catalogue");
+  try{
+    for(const it of items){
+      const key=it.genre+'\u0000'+it.nom; seen.add(key); const e=cur.get(key);
+      if(!e){ run("INSERT INTO element_applicatif(systeme_id,genre,nom,titre,type_donnee,parent,description) VALUES (?,?,?,?,?,?,?)",
+                  [sid,it.genre,it.nom,it.titre,it.type_donnee,it.parent,it.description]); ajoutes++; continue; }
+      const diff=['titre','type_donnee','parent','description'].filter(c=>(e[c]||null)!==(it[c]||null));
+      if(diff.length || e.orphelin){
+        run("UPDATE element_applicatif SET titre=?,type_donnee=?,parent=?,description=?,orphelin=0 WHERE id=?",[it.titre,it.type_donnee,it.parent,it.description,e.id]);
+        if(e.orphelin) repris++; if(diff.length) modifies++;
+      }
+    }
+    for(const [key,e] of cur) if(!seen.has(key) && !e.orphelin){ run("UPDATE element_applicatif SET orphelin=1 WHERE id=?",[e.id]); nouveauxOrph++; }
+    run("UPDATE systeme SET source_fichier=?, source_version=?, source_importee_le=datetime('now') WHERE id=?",[fichier,version||null,sid]);
+    run("RELEASE import_catalogue");
+  }catch(e){ try{ db.run("ROLLBACK TO import_catalogue"); db.run("RELEASE import_catalogue"); }catch(_){} throw e; }
+  const msg="Catalogue de « "+sys.nom+" » : "+items.length+" élément(s) lu(s), "+ajoutes+" ajouté(s), "+modifies+" mis à jour"
+    +(repris?", "+repris+" repris":"")+(nouveauxOrph?", "+nouveauxOrph+" devenu(s) orphelin(s) (absents de la source)":"")+".";
+  el('corrImportMsg').textContent=msg; toast(msg,"ok");
+  renderCorrespondances();
+}
+async function importCatalogueFile(sid, file){
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  let items, suggestion='';
+  if(bytes.length>16 && String.fromCharCode(...bytes.subarray(0,15))==='SQLite format 3'){
+    const r=await readClassArchitect(bytes); items=r.items; suggestion=r.versionSuggeree;
+  }else if(/\.xlsx$/i.test(file.name)){
+    const sheets=await readXlsx(bytes);
+    if(!sheets.length) throw new Error("Classeur vide.");
+    items=rowsToElements(sheets[0].rows.map(r=>r.cells.map(c=>c.text)));
+  }else{
+    items=rowsToElements(parseCsv(new TextDecoder('utf-8').decode(bytes)));
+  }
+  if(!items.length) throw new Error("Aucun élément à importer dans ce fichier.");
+  const version=prompt("Version de la source importée (tag GitLab ou commit, ex : v1.4.0). Elle est conservée avec le catalogue ; laisse vide si inconnue.", suggestion);
+  if(version===null) return; // annulé
+  importCatalogue(sid, items, file.name, version.trim());
+}
+
 /* ---- Liens externes : liste filtrable/cherchable ---- */
 function renderMgLiens(){
   const search=v('mgExSearch').trim();
@@ -3097,7 +3477,7 @@ function deleteRefRow(key, id){
 }
 
 function setFichesSubView(name){
-  const map={objets:['subObjets','subViewObjets'], props:['subProps','subViewProps'], rels:['subRels','subViewRels'], liens:['subLiens','subViewLiens'], ref:['subRef','subViewRef']};
+  const map={objets:['subObjets','subViewObjets'], props:['subProps','subViewProps'], rels:['subRels','subViewRels'], liens:['subLiens','subViewLiens'], corr:['subCorr','subViewCorr'], ref:['subRef','subViewRef']};
   Object.keys(map).forEach(k=>{
     el(map[k][0]).setAttribute('aria-selected', String(k===name));
     el(map[k][1]).classList.toggle('hidden', k!==name);
@@ -4706,7 +5086,9 @@ const GL_LABELS = { // [singulier, pluriel, féminin]
   tag:['tag','tags',0], objet_tag:['tag d\u2019objet','tags d\u2019objet',0],
   type_enumere:['liste de valeurs','listes de valeurs',1], valeur_enumeree:['valeur de liste','valeurs de liste',1],
   grandeur_physique:['grandeur','grandeurs',1], unite:['unité','unités',1], lien_exigence:['lien externe','liens externes',0],
-  filtre_diagramme:['filtre du diagramme','filtres du diagramme',0]
+  filtre_diagramme:['filtre du diagramme','filtres du diagramme',0],
+  systeme:['système applicatif','systèmes applicatifs',0], element_applicatif:['élément applicatif','éléments applicatifs',0],
+  correspondance:['correspondance','correspondances',1]
 };
 function glChanges(baseBytes, d=db){
   const old=new SQL.Database(baseBytes);
@@ -4927,6 +5309,8 @@ const MERGE_COLS = { nom:'nom', definition:'définition', description:'descripti
   role_source:'rôle source', role_cible:'rôle cible', nom_technique:'nom technique', disposition:'disposition des objets', valeur:'valeur', libelle:'libellé', message:'message',
   severite:'sévérité', code:'code', symbole:'symbole', iri_externe:'IRI externe', systeme_externe:'système externe',
   objet_id:'objet', propriete_id:'propriété', relation_id:'relation', grandeur_id:'grandeur', commentaire:'commentaire',
+  genre:'genre', titre:'titre', type_donnee:'type de donnée', parent:'parent', orphelin:'orphelin', systeme_id:'système', element_id:'élément applicatif',
+  source_fichier:'fichier source', source_version:'version de la source', source_importee_le:'date d\u2019import',
   favori:'favori', natures:'natures', domaines:'domaines', statuts:'statuts', niveaux:'niveaux', tags:'tags', tag_id:'tag' };
 function mergeSchema(d){
   const q=sql=>(d.exec(sql)[0]||{values:[]}).values;
@@ -4979,11 +5363,13 @@ function mergeModels(baseBytes, mineDb, theirsBytes, choices, who){
         case 'contrainte': return 'contrainte '+r.type+' de « '+n('propriete',r.propriete_id)+' »';
         case 'objet_tag': return 'tag « '+n('tag',r.tag_id)+' » de « '+n('objet',r.objet_id)+' »';
         case 'lien_exigence': return 'lien externe '+r.iri_externe;
+        case 'element_applicatif': return r.genre+' « '+r.nom+' » de « '+n('systeme',r.systeme_id)+' »';
+        case 'correspondance': return 'correspondance de « '+(r.objet_id?n('objet',r.objet_id):n('propriete',r.propriete_id))+' » vers « '+n('element_applicatif',r.element_id)+' »';
         case 'unite': return r.symbole;
         case 'discipline': return r.code+(r.nom?' '+r.nom:'');
         default: return r.nom!=null ? String(r.nom) : r.uid;
       } };
-    const what=(t,r)=>{ const l=label(t,r); return ['applicabilite','objet_tag','relation','valeur_enumeree','contrainte','lien_exigence'].includes(t) ? l : GL_LABELS[t][0]+' « '+l+' »'; };
+    const what=(t,r)=>{ const l=label(t,r); return ['applicabilite','objet_tag','relation','valeur_enumeree','contrainte','lien_exigence','element_applicatif','correspondance'].includes(t) ? l : GL_LABELS[t][0]+' « '+l+' »'; };
     const val=(s,c,v)=> v==null||v==='' ? '(vide)' : c==='disposition' ? '(modifiée)' : s.fks[c] ? label(s.fks[c], find(s.fks[c],v)) : String(v);
     const diffTxt=(s,a,b)=>s.cmp.filter(c=>a[c]!==b[c]).map(c=>(MERGE_COLS[c]||c)+' : '+val(s,c,b[c])).join(' ; ');
     const changed=(s,a,b)=>s.cmp.filter(c=>a[c]!==b[c]);
@@ -5679,6 +6065,7 @@ function wire(){
   el('subProps').onclick=()=>setFichesSubView('props');
   el('subRels').onclick=()=>setFichesSubView('rels');
   el('subLiens').onclick=()=>setFichesSubView('liens');
+  el('subCorr').onclick=()=>setFichesSubView('corr');
   el('subRef').onclick=()=>setFichesSubView('ref');
   el('refTabDomaine').onclick=()=>setRefSubView('domaine');
   el('refTabClasse').onclick=()=>setRefSubView('classe');
@@ -5723,6 +6110,26 @@ function wire(){
   el('mgRelType').addEventListener('change', renderMgRels);
   el('mgRelStatut').addEventListener('change', renderMgRels);
   el('mgExSearch').addEventListener('input', debounce(renderMgLiens,150));
+  // Correspondances
+  ['corrKind','corrFilter'].forEach(i=>el(i).addEventListener('change', renderCorrespondances));
+  el('corrSearch').addEventListener('input', debounce(renderCorrespondances,150));
+  el('corrExport').onclick=exportCorrespondancesCsv;
+  el('corrSysAdd').onclick=addSysteme;
+  el('corrSysNom').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); addSysteme(); } });
+  el('corrBody').addEventListener('change', e=>{ const i=e.target.closest('input.corradd'); if(i) addCorrespondance(+i.dataset.rid, +i.dataset.sid, i.value); });
+  el('corrBody').addEventListener('click', e=>{ const b=e.target.closest('button[data-act="rm"]'); if(b) removeCorrespondance(+b.dataset.id); });
+  let corrImportSid=null;
+  el('corrSysBody').addEventListener('click', e=>{
+    const b=e.target.closest('button[data-act]'); if(!b) return; const id=+b.dataset.id;
+    if(b.dataset.act==='import'){ corrImportSid=id; el('fileCorr').click(); }
+    else if(b.dataset.act==='orph') removeOrphans(id);
+    else if(b.dataset.act==='del') deleteSysteme(id);
+  });
+  el('fileCorr').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f||corrImportSid==null) return;
+    try{ await importCatalogueFile(corrImportSid, f); }catch(err){ toast(friendly(err),"err"); } };
+  el('corrCatSys').addEventListener('change', renderCorrCatalogue);
+  el('corrCatSearch').addEventListener('input', debounce(renderCorrCatalogue,150));
+  el('corrCatFilter').addEventListener('change', renderCorrCatalogue);
   // Fiches : actions des listes (delegation d'evenements)
   el('mgObjBody').addEventListener('click', e=>{
     if(e.target.closest('select.statut-select')){ e.stopPropagation(); return; }
