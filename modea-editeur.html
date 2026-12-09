@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.18.0">
+<meta name="version" content="0.19.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -321,11 +321,16 @@
     background:var(--canvas);padding:14px;box-sizing:border-box}
   #viewImpact:-webkit-full-screen #cyImpactWrap{flex:1;height:auto;min-height:0}
   #cy{position:absolute;inset:0}
-  #cyDetail{position:absolute;left:10px;bottom:10px;max-width:260px;background:var(--surface);
+  #cyDetail{position:absolute;left:10px;bottom:10px;width:290px;max-width:calc(100% - 20px);max-height:70%;overflow-y:auto;background:var(--surface);
     border:1px solid var(--line-strong);border-radius:8px;padding:10px;font-size:11.5px;box-shadow:0 4px 14px rgba(0,0,0,.1)}
   #cyDetail .dname{font-family:var(--mono);font-weight:700;font-size:12.5px;display:block;margin-bottom:2px}
   #cyDetail .dmeta{color:var(--muted);font-size:10px;margin-bottom:5px}
   #cyDetail .dprop{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-top:1px dashed var(--line);font-family:var(--mono);font-size:10.5px}
+  #cyDetail .dfiche + .dfiche{margin-top:10px;padding-top:8px;border-top:2px solid var(--line-strong)}
+  #cyDetail .dhead{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+  #cyDetail .ddef{font-size:11px;margin:2px 0 5px;white-space:pre-wrap}
+  #cyDetail .dsec{font-size:9.5px;font-weight:600;color:var(--muted);letter-spacing:.03em;text-transform:uppercase;margin:6px 0 1px}
+  #cyDetail .dcount{font-size:10px;color:var(--muted);margin-bottom:6px}
   #cyStats{position:absolute;right:10px;top:10px;font-family:var(--mono);font-size:10.5px;color:var(--muted);
     background:rgba(255,255,255,.85);border-radius:6px;padding:3px 8px;border:1px solid var(--line)}
 
@@ -1163,10 +1168,14 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 11; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.18'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.19'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.19', date:'2026-12-09', items:[
+    "Diagramme : le panneau de détail affiche maintenant la fiche complète des objets sélectionnés (nature, domaine, niveau, discipline, statut, tags, définition, propriétés et relations). Maj+clic ajoute des objets à la sélection, Maj+glisser sélectionne tous les objets d'un cadre ; le panneau défile quand il y en a beaucoup.",
+    "Diagramme : un bouton « Modifier » sur chaque fiche ouvre l'objet dans le formulaire de modification, sans quitter le diagramme."
+  ]},
   { version:'v0.18', date:'2026-11-30', items:[
     "Nouveau bouton « Importer Excel… » : un classeur .xlsx aux onglets saisie_objet, saisie_propriete, saisie_applicabilite et saisie_relation complète le modèle ouvert. Les éléments existants sont mis à jour par leur nom, une cellule vide n'efface rien, et un compte rendu liste les lignes refusées.",
     "Correction : les modèles créés avec « Nouveau modèle » n'avaient pas les tables de saisie saisie_*, les données qu'on y envoyait ne pouvaient donc pas alimenter le modèle. Elles sont désormais créées, et ajoutées aux modèles existants à l'ouverture (enregistrez ensuite le fichier).",
@@ -3304,7 +3313,7 @@ async function renderDiagram(){
 
   const elements = buildCyElements();
   if(cy) cy.destroy();
-  cySelectedNode = null;
+  cySelectedNode = null; el('cyDetail').classList.add('hidden');
   el('cy').innerHTML=''; // Cytoscape n'efface pas le conteneur lui-meme, il ajoute juste ses canevas
   const cyIsLarge = elements.nodes.length>CY_LARGE_GRAPH_THRESHOLD;
   cy = cytoscape({
@@ -3318,8 +3327,14 @@ async function renderDiagram(){
     hideEdgesOnViewport: cyIsLarge, hideLabelsOnViewport: cyIsLarge,
     textureOnViewport: cyIsLarge, pixelRatio: cyIsLarge?1:'auto'
   });
-  cy.on('tap', 'node.obj', evt=>onCyNodeSelected(evt.target));
+  cy.on('tap', 'node.obj', evt=>{
+    const oe=evt.originalEvent;
+    if(oe && (oe.shiftKey||oe.ctrlKey||oe.metaKey)) return; // sélection multiple : le panneau suit la sélection, sans focus
+    onCyNodeSelected(evt.target);
+  });
   cy.on('tap', evt=>{ if(evt.target===cy) clearCyFocus(); });
+  let cyDetailTimer=null; // regroupe les select/unselect d'un cadre de sélection en un seul rendu
+  cy.on('select unselect', 'node.obj', ()=>{ clearTimeout(cyDetailTimer); cyDetailTimer=setTimeout(renderCyDetail,0); });
   applyCyLabelMode();
   applyCyRelLabelMode();
 
@@ -3515,7 +3530,8 @@ function doCySearch(){
 let cySelectedNode=null;
 function onCyNodeSelected(node){
   cySelectedNode = node;
-  renderCyDetail(node);
+  if(!node.selected()){ cy.elements(':selected').unselect(); node.select(); } // le panneau suit la sélection
+  renderCyDetail();
   if(!el('cyFocus').checked) return;
   // niveau choisi (issue #26) : 1 = voisins directs, 2 = voisins des voisins, etc.
   const acc = closedNeighborhoodAtDepth(node, Math.max(1, +v('cyDepth')||1));
@@ -3529,21 +3545,53 @@ function onCyNodeSelected(node){
 function clearCyFocus(){
   cySelectedNode = null;
   if(!cy) return;
+  cy.elements(':selected').unselect(); renderCyDetail();
   cy.batch(()=>{ cy.elements().removeClass('dim'); cy.edges().removeClass('show-label'); });
 }
-function buildNodeDetailHtml(node){
+function buildNodeDetailHtml(node, withEdit){
   const props = (cyPropsByObj[+node.id().slice(1)]||[]);
-  const disc = node.data('discCode') ? node.data('discCode')+' — '+node.data('discNom') : null;
-  return `<span class="dname">${esc(node.data('nom'))}</span>
-    <div class="dmeta">${esc(node.data('classe'))} · ${esc(node.data('domaine'))}${disc?' · '+esc(disc):''}</div>`
+  const d = node.data();
+  const disc = d.discCode ? d.discCode+(d.discNom?' — '+d.discNom:'') : null;
+  const tags = (d.tags||[]).filter(t=>t!==NO_TAG);
+  const meta = [d.classe, d.domaine, d.niveau, disc, STATUT_LABELS[d.statut]||d.statut].filter(Boolean).map(esc).join(' · ');
+  const rels = node.connectedEdges().map(e=>{
+    const sortant = e.source().id()===node.id();
+    const autre = (sortant ? e.target() : e.source()).data('nom');
+    const t = REL_GLYPHS[e.data('type')] || REL_GLYPHS.association;
+    const verbe = e.data('label') ? ' '+e.data('label') : '';
+    return `<div class="dprop"><span>${sortant?'→':'←'} ${esc(autre)}</span><span>${esc(t.lib+verbe)}</span></div>`;
+  }).join('');
+  return `<div class="dfiche">
+    <div class="dhead"><span class="dname">${esc(d.nom)}</span>
+      ${withEdit?`<button type="button" class="btn ghost sm" data-edit-uid="${esc(d.uid)}" title="Ouvrir cet objet dans le formulaire de modification">Modifier</button>`:''}</div>
+    <div class="dmeta">${meta}</div>`
+    + (tags.length ? `<div class="dmeta">Tags : ${tags.map(esc).join(', ')}</div>` : '')
+    + (d.definition ? `<div class="ddef">${esc(d.definition)}</div>` : '')
+    + `<div class="dsec">Propriétés</div>`
     + (props.length ? props.map(p=>{
         const t = p.type==='grandeur' ? (p.grandeur+' ('+p.unite+')') : p.type;
         return `<div class="dprop"><span>${esc(p.nom)}</span><span>${esc(t)}${p.obligatoire?' *':''}</span></div>`;
-      }).join('') : `<div class="dprop"><span style="color:var(--muted);font-style:italic">aucune propriété</span></div>`);
+      }).join('') : `<div class="dprop"><span style="color:var(--muted);font-style:italic">aucune propriété</span></div>`)
+    + `<div class="dsec">Relations</div>`
+    + (rels || `<div class="dprop"><span style="color:var(--muted);font-style:italic">aucune relation</span></div>`)
+    + `</div>`;
 }
-function renderCyDetail(node){
-  const host=el('cyDetail'); host.classList.remove('hidden');
-  host.innerHTML = buildNodeDetailHtml(node);
+// Panneau de détail : fiche de tous les objets sélectionnés (Maj+clic, ou Maj+glisser pour un cadre) ;
+// à défaut de sélection, celle du dernier objet cliqué ou recherché.
+function renderCyDetail(){
+  const host=el('cyDetail');
+  let nodes = cy ? cy.nodes('.obj:selected').toArray() : [];
+  if(!nodes.length && cySelectedNode && cySelectedNode.inside()) nodes=[cySelectedNode];
+  if(!nodes.length){ host.classList.add('hidden'); host.innerHTML=''; return; }
+  nodes.sort((a,b)=>a.data('nom').localeCompare(b.data('nom')));
+  host.classList.remove('hidden');
+  host.innerHTML = (nodes.length>1 ? `<div class="dcount">${nodes.length} objets sélectionnés</div>` : '')
+    + nodes.map(n=>buildNodeDetailHtml(n,true)).join('');
+}
+function openObjetFicheFromDiagram(uid){
+  loadObjetForm(uid); switchToTab('pObjet');
+  const ed=el('editor'); if(ed) ed.scrollIntoView({behavior:'smooth', block:'start'});
+  focus('o_nom');
 }
 
 /* ---------- Export HTML autonome, navigable, en lecture seule --------------
@@ -3591,6 +3639,8 @@ function renderStaticDiagramHtml(o){
   #detail.hidden{display:none}
   #detail .dname{font-family:var(--mono);font-weight:700;font-size:12.5px;display:block;margin-bottom:2px}
   #detail .dmeta{color:var(--muted);font-size:10px;margin-bottom:5px}
+  #detail .dsec{font-size:9.5px;font-weight:600;color:#667;text-transform:uppercase;margin:6px 0 1px}
+  #detail .ddef{font-size:11px;margin:2px 0 5px;white-space:pre-wrap}
   #detail .dprop{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-top:1px dashed var(--line);font-family:var(--mono);font-size:10.5px}
 </style>
 </head>
@@ -3740,7 +3790,7 @@ function buildDiagramHtmlExport(){
     ...visibleEdges.map(e=>({ data:{...e.data()}, classes:cleanClasses(e) }))
   ];
   const details = {};
-  visibleNodes.forEach(n=>{ details[n.id()] = buildNodeDetailHtml(n); });
+  visibleNodes.forEach(n=>{ details[n.id()] = buildNodeDetailHtml(n,false); });
   // listes de filtre : construites depuis les noeuds exportes eux-memes (classe/domaine/color
   // deja presents dans buildCyElements()) pour rester coherentes avec ce qui a ete exporte,
   // meme si le graphe source a ete filtre avant l'export
@@ -5698,6 +5748,9 @@ function wire(){
   el('cyRelayout').onclick=()=>{ if(!cy) return; cyActiveConfigId=null; renderCyFilterConfigs(); cy.layout({name:v('cyLayout'),animate:true,padding:36}).run(); };
   el('cyFit').onclick=()=>{ if(cy) cy.fit(undefined,30); };
   el('cyClearFocus').onclick=clearCyFocus;
+  el('cyDetail').addEventListener('click', e=>{
+    const b=e.target.closest('button[data-edit-uid]'); if(b) openObjetFicheFromDiagram(b.dataset.editUid);
+  });
   el('cyDepth').addEventListener('change', ()=>{ if(cySelectedNode && cySelectedNode.inside()) onCyNodeSelected(cySelectedNode); });
   el('cyShowProps').addEventListener('change', applyCyLabelMode);
   el('cyShowRel').addEventListener('change', applyCyRelLabelMode);
