@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.24.0">
+<meta name="version" content="0.24.1">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -504,7 +504,7 @@
           <ul>
             <li><b>Recherche</b> + <b>Centrer</b> pour localiser un objet dans un gros modèle.</li>
             <li><b>Disposition</b> : force dirigée (par défaut, s'en sort bien avec beaucoup de nœuds), hiérarchique, concentrique, cercle, grille.</li>
-            <li><b>Filtres</b> (repliables) par nature, domaine, niveau de détail, code métier, tag et statut pour masquer une partie du graphe. Le code métier est le code de la discipline de l'objet.</li>
+            <li><b>Filtres</b> (repliables) par nature, domaine, niveau de détail, code discipline, tag et statut pour masquer une partie du graphe. Le code discipline est celui de la discipline de l'objet.</li>
             <li><b>Focus au clic</b> : clique un objet pour estomper tout sauf son voisinage (réglable en nombre de sauts) ; clique dans le vide pour réinitialiser.</li>
             <li><b>Afficher les propriétés</b> : bascule chaque boîte entre nom seul (compact) et détail façon UML (nom, type, obligatoire ✱) — sans perdre la disposition en cours.</li>
             <li><b>Plein écran</b> pour explorer un gros modèle sur tout l'écran, avec tous les contrôles.</li>
@@ -1074,7 +1074,7 @@
           <button class="btn ghost sm" id="cyFullscreen" style="margin-left:auto">Plein écran</button>
         </div>
         <details class="cyfilters">
-          <summary>Filtrer par nature / domaine / niveau / code métier / tag / statut</summary>
+          <summary>Filtrer par nature / domaine / niveau / code discipline / tag / statut</summary>
           <div class="cyfiltercols">
             <div>
               <div class="cyfiltercolhead"><span class="lab">Nature</span>
@@ -1095,7 +1095,7 @@
               <div id="cyFilterNiveau"></div>
             </div>
             <div>
-              <div class="cyfiltercolhead"><span class="lab">Code métier</span>
+              <div class="cyfiltercolhead"><span class="lab">Code discipline</span>
                 <span class="cyfilterall"><button type="button" data-target="cyFilterCode" data-check="1">Tout</button><button type="button" data-target="cyFilterCode" data-check="0">Aucun</button></span>
               </div>
               <div id="cyFilterCode"></div>
@@ -1236,12 +1236,15 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 14; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.24'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.24.1'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.24.1', date:'2026-12-10', items:[
+    "Diagramme : le filtre ajouté en v0.24 s'appelle désormais « Code discipline » (et non « Code métier »). Son fonctionnement ne change pas."
+  ]},
   { version:'v0.24', date:'2026-12-10', items:[
-    "Diagramme : nouvelle colonne de filtre « Code métier » (le code de la discipline de l'objet), avec « sans code » pour les objets sans discipline. Les configurations enregistrées retiennent ce filtre ; celles créées avant cette version affichent tous les codes. Les anciens modèles sont mis à niveau à l'ouverture (enregistrez ensuite le fichier)."
+    "Diagramme : nouvelle colonne de filtre « Code discipline » (celui de la discipline de l'objet), avec « sans code » pour les objets sans discipline. Les configurations enregistrées retiennent ce filtre ; celles créées avant cette version affichent tous les codes. Les anciens modèles sont mis à niveau à l'ouverture (enregistrez ensuite le fichier)."
   ]},
   { version:'v0.23', date:'2026-12-10', items:[
     "Diagramme : quand un objet est relié à un groupe d'attributs d'un système (onglet Correspondances), son panneau de détail affiche le système, le groupe et tous ses attributs. Le libellé métier apparaît à côté de chaque attribut relié à une propriété. L'export HTML du diagramme montre les mêmes informations.",
@@ -1853,7 +1856,7 @@ CREATE TRIGGER trg_element_membre_uid AFTER INSERT ON element_membre FOR EACH RO
 BEGIN UPDATE element_membre SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
 CREATE INDEX idx_element_membre_attribut ON element_membre(attribut_id);
 
--- v14 : codes métier (discipline de l'objet) retenus par les configurations du diagramme.
+-- v14 : codes discipline (discipline de l'objet) retenus par les configurations du diagramme.
 ALTER TABLE filtre_diagramme ADD COLUMN disciplines TEXT;      -- JSON : codes cochés ; NULL = tous
 `;
 
@@ -2361,7 +2364,7 @@ function migrateV13(d){
     +"BEGIN UPDATE element_membre SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END");
   d.run("CREATE INDEX IF NOT EXISTS idx_element_membre_attribut ON element_membre(attribut_id)");
 }
-/* v13 -> v14 (idempotent) : codes métier retenus par les configurations du diagramme. */
+/* v13 -> v14 (idempotent) : codes discipline retenus par les configurations du diagramme. */
 function migrateV14(d){
   const cols=(d.exec("PRAGMA table_info(filtre_diagramme)")[0]||{values:[]}).values.map(v=>v[1]);
   if(cols.length && !cols.includes('disciplines')) d.run("ALTER TABLE filtre_diagramme ADD COLUMN disciplines TEXT");
@@ -2390,7 +2393,7 @@ async function openBytes(bytes,name){
     // passés par ce garde-fou avant l'introduction du filtre par statut dans le diagramme)
     const filtreCols = exec("PRAGMA table_info(filtre_diagramme)").map(c=>c.name);
     if(!filtreCols.includes('statuts')){ run("ALTER TABLE filtre_diagramme ADD COLUMN statuts TEXT"); }
-    migrateSchema(db); // v6 -> v7 : table meta + uid ; v7 -> v8 : nom technique des relations ; v8 -> v9 : disposition des configurations ; v9 -> v10 : niveau de détail ; v10 -> v11 : tags ; v11 -> v12 : correspondances applicatives ; v12 -> v13 : groupes d'attributs ; v13 -> v14 : filtre code métier
+    migrateSchema(db); // v6 -> v7 : table meta + uid ; v7 -> v8 : nom technique des relations ; v8 -> v9 : disposition des configurations ; v9 -> v10 : niveau de détail ; v10 -> v11 : tags ; v11 -> v12 : correspondances applicatives ; v12 -> v13 : groupes d'attributs ; v13 -> v14 : filtre code discipline
     run("PRAGMA user_version = "+SCHEMA_VERSION); // schéma déjà à jour, juste jamais marqué : on rattrape la version au vol
   }
   const rep=repairOrphans();
@@ -3653,7 +3656,7 @@ function buildCyElements(){
     cyNiveaux=exec("SELECT nom FROM niveau_detail ORDER BY id").map(r=>r.nom).filter(n=>used.has(n));
     if(used.has('— sans niveau')) cyNiveaux.push('— sans niveau');
   }
-  { // codes métier = disciplines des objets (code, libellé), « sans code » en dernier
+  { // codes discipline = disciplines des objets (code, libellé), « sans code » en dernier
     const noms=new Map(objs.filter(o=>o.disc_code).map(o=>[o.disc_code,o.disc_nom]));
     cyCodes=[...noms].sort((a,b)=>a[0].localeCompare(b[0],'fr',{numeric:true})).map(([code,nom])=>({code, lib:nom?code+' — '+nom:code}));
     if(objs.some(o=>!o.disc_code)) cyCodes.push({code:NO_CODE, lib:NO_CODE});
@@ -4005,7 +4008,7 @@ function checkedCyTags(){
   const all=[...document.querySelectorAll('#cyFilterTag input')], on=all.filter(i=>i.checked);
   return on.length===all.length ? null : JSON.stringify(on.map(i=>i.dataset.tag));
 }
-// Codes métier cochés ; même convention que les tags (null = tout coché).
+// Codes discipline cochés ; même convention que les tags (null = tout coché).
 function checkedCyCodes(){
   const all=[...document.querySelectorAll('#cyFilterCode input')], on=all.filter(i=>i.checked);
   return on.length===all.length ? null : JSON.stringify(on.map(i=>i.dataset.code));
@@ -4075,7 +4078,7 @@ function applyFilterConfig(id, silent){
   // tags : absent (config antérieure à la v0.17, ou tout coché à l'enregistrement) -> tous cochés
   const tags = row.tags!=null ? JSON.parse(row.tags) : null;
   document.querySelectorAll('#cyFilterTag input').forEach(i=>{ i.checked=tags===null || tags.includes(i.dataset.tag); });
-  // codes métier : absents (config antérieure à la v0.24, ou tout coché) -> tous cochés
+  // codes discipline : absents (config antérieure à la v0.24, ou tout coché) -> tous cochés
   const codes = row.disciplines!=null ? JSON.parse(row.disciplines) : null;
   document.querySelectorAll('#cyFilterCode input').forEach(i=>{ i.checked=codes===null || codes.includes(i.dataset.code); });
   document.querySelectorAll('#cyFilterStatut input').forEach(i=>{ i.checked=statuts.includes(i.dataset.statut); });
@@ -5460,7 +5463,7 @@ const MERGE_COLS = { nom:'nom', definition:'définition', description:'descripti
   objet_id:'objet', propriete_id:'propriété', relation_id:'relation', grandeur_id:'grandeur', commentaire:'commentaire',
   genre:'genre', titre:'titre', type_donnee:'type de donnée', parent:'parent', orphelin:'orphelin', systeme_id:'système', element_id:'élément applicatif', groupe_id:'groupe', attribut_id:'attribut',
   source_fichier:'fichier source', source_version:'version de la source', source_importee_le:'date d\u2019import',
-  favori:'favori', natures:'natures', domaines:'domaines', statuts:'statuts', niveaux:'niveaux', tags:'tags', disciplines:'codes métier', tag_id:'tag' };
+  favori:'favori', natures:'natures', domaines:'domaines', statuts:'statuts', niveaux:'niveaux', tags:'tags', disciplines:'codes discipline', tag_id:'tag' };
 function mergeSchema(d){
   const q=sql=>(d.exec(sql)[0]||{values:[]}).values;
   const by={};

@@ -644,5 +644,5 @@ CREATE TRIGGER trg_element_membre_uid AFTER INSERT ON element_membre FOR EACH RO
 BEGIN UPDATE element_membre SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
 CREATE INDEX idx_element_membre_attribut ON element_membre(attribut_id);
 
--- v14 : codes métier (discipline de l'objet) retenus par les configurations du diagramme.
+-- v14 : codes discipline (discipline de l'objet) retenus par les configurations du diagramme.
 ALTER TABLE filtre_diagramme ADD COLUMN disciplines TEXT;      -- JSON : codes cochés ; NULL = tous

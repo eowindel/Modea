@@ -64,7 +64,7 @@ const check = (label, ok, detail = '') => {
   check('diagramme : chaque nœud porte son niveau', el.includes('Obj A:Applicatif') && el.includes('Obj D:— sans niveau'), el.join(','));
   check('diagramme : niveaux du filtre dans l\'ordre de création', await w.eval(`JSON.stringify(cyNiveaux)`) === JSON.stringify(['Métier','Applicatif','— sans niveau']));
 
-  // filtre « Code métier » du diagramme (issue #41) : discipline de l'objet, configurations, migration v13 -> v14
+  // filtre « Code discipline » du diagramme (issue #41) : discipline de l'objet, configurations, migration v13 -> v14
   w.eval(`run("INSERT OR IGNORE INTO discipline(code,nom) VALUES ('7','Hydraulique'),('12','Optique')");
     run("UPDATE objet SET discipline_id=(SELECT id FROM discipline WHERE code='7') WHERE nom='Obj A'");
     run("UPDATE objet SET discipline_id=(SELECT id FROM discipline WHERE code='12') WHERE nom='Obj B'");
@@ -74,14 +74,14 @@ const check = (label, ok, detail = '') => {
   const coche = (...c) => { codes().forEach(i => { i.checked = c.includes(i.dataset.code); }); w.eval('applyCyFilters()'); };
   const visibles = () => w.eval(`cy.nodes('.obj').filter(n=>!n.hasClass('flt-hidden')).map(n=>n.data('nom'))`);
   const ordre = codes().map(i => i.dataset.code);
-  check('code métier : codes triés par numéro, « sans code » en dernier', ordre.indexOf('7') < ordre.indexOf('12') && ordre[ordre.length - 1] === '— sans code', ordre.join('|'));
+  check('code discipline : codes triés par numéro, « sans code » en dernier', ordre.indexOf('7') < ordre.indexOf('12') && ordre[ordre.length - 1] === '— sans code', ordre.join('|'));
   coche('7');
-  check('code métier : seuls les objets du code coché', visibles().includes('Obj A') && !visibles().includes('Obj B') && !visibles().includes('Obj D'));
+  check('code discipline : seuls les objets du code coché', visibles().includes('Obj A') && !visibles().includes('Obj B') && !visibles().includes('Obj D'));
   set('cyFilterConfigName', 'Hydro'); w.eval('saveCurrentFilterConfig()');
   coche(...ordre); w.eval(`applyFilterConfig(${q("SELECT id FROM filtre_diagramme WHERE nom='Hydro'")[0].id})`);
-  check('code métier : la configuration enregistrée le restitue', codes().filter(i => i.checked).map(i => i.dataset.code).join() === '7');
+  check('code discipline : la configuration enregistrée le restitue', codes().filter(i => i.checked).map(i => i.dataset.code).join() === '7');
   coche('— sans code');
-  check('code métier : « sans code »', visibles().includes('Obj D') && !visibles().includes('Obj A'));
+  check('code discipline : « sans code »', visibles().includes('Obj D') && !visibles().includes('Obj A'));
   w.__b = new Uint8Array(fs.readFileSync(moto));
   await w.eval(`(async()=>{ const d=new SQL.Database(__b); d.run("ALTER TABLE filtre_diagramme DROP COLUMN disciplines"); d.run("PRAGMA user_version=13");
     await openBytes(d.export(),'v13.db'); d.close(); })()`);
