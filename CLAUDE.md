@@ -24,4 +24,4 @@ Si le schéma SQLite évolue : incrémenter `SCHEMA_VERSION` dans `modea-editeur
 
 ## Bibliothèques embarquées (hors-ligne)
 
-Aucun CDN : sql.js, Cytoscape et cytoscape-svg sont dans `vendor/` et injectées en fin de `modea-editeur.html` et `demo-cytoscape.html` (blocs `<script type="text/plain" id="vendor-…">` entre les marqueurs `VENDOR:BEGIN/END`). Ne pas éditer ces blocs à la main : après un changement dans `vendor/`, lancer `python3 scripts/inline_vendor.py`. Ne jamais remettre d'URL `http(s)` pour charger du code.
+Aucun CDN : sql.js, Cytoscape, cytoscape-svg et Three.js sont dans `vendor/` et injectées en fin de `modea-editeur.html` et `demo-cytoscape.html` (Three.js et cytoscape-svg dans l'éditeur seulement) (blocs `<script type="text/plain" id="vendor-…">` entre les marqueurs `VENDOR:BEGIN/END`). Ne pas éditer ces blocs à la main : après un changement dans `vendor/`, lancer `python3 scripts/inline_vendor.py`. Ne jamais remettre d'URL `http(s)` pour charger du code.

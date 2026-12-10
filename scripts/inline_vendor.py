@@ -17,6 +17,7 @@ LIBS = {  # id -> (fichier, binaire ?)
     "sqlwasm": ("sql-wasm.wasm", True),
     "cytoscape": ("cytoscape.min.js", False),
     "cytoscape-svg": ("cytoscape-svg.min.js", False),
+    "three": ("three.min.js", False),
 }
 
 def block(ids):

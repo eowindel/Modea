@@ -98,7 +98,7 @@ Fichiers utiles :
 | `metamodele.sql`, `saisie.sql` | schéma et vues de saisie, à garder synchronisés avec le schéma embarqué dans l'éditeur |
 | `demo-cytoscape.html` | démonstrateur de graphe, ouvre un `.db` en lecture |
 | `scripts/` | `generate_sample_moto_db.py` (modèle d'exemple « moto »), `generate_sample_db.py`, `validate_schema.py`, `inline_vendor.py`, `test_gitlab.cjs` (enregistrement GitLab à deux), `test_integrite.cjs` (suppressions en cascade, réparation des orphelins), `test_saisie.cjs` (vues de saisie), `test_import_excel.cjs` (import Excel) |
-| `vendor/` | sql.js, Cytoscape et cytoscape-svg, injectés dans les pages par `inline_vendor.py` |
+| `vendor/` | sql.js, Cytoscape, cytoscape-svg et Three.js (r160), injectés dans les pages par `inline_vendor.py` |
 | `brief-mdm-claude-code.md` | contexte du projet et questions ouvertes |
 
 ## Développement
