@@ -17,7 +17,7 @@ PRAGMA foreign_keys = ON;   -- OFF par défaut sous SQLite : à réactiver à CH
 -- Version de schéma : à incrémenter à chaque migration (nouvelle table/colonne),
 -- ici et dans SCHEMA_BASE (modea-editeur.html) en parallèle. Sert à openBytes() côté
 -- éditeur pour détecter un fichier trop ancien plutôt que de planter en silence.
-PRAGMA user_version = 12;
+PRAGMA user_version = 13;
 
 -- -----------------------------------------------------------------------------
 --  Domaine fonctionnel — regroupement métier des objets (facultatif mais utile)
@@ -629,3 +629,17 @@ BEGIN UPDATE correspondance SET uid = lower(hex(randomblob(16))) WHERE rowid = N
 CREATE UNIQUE INDEX idx_correspondance_objet ON correspondance(objet_id, element_id) WHERE objet_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_correspondance_propriete ON correspondance(propriete_id, element_id) WHERE propriete_id IS NOT NULL;
 CREATE INDEX idx_correspondance_element ON correspondance(element_id);
+
+-- v13 : rattachement des attributs à leurs groupes (une classe Class Architect, ou un groupe d'attributs
+-- d'un autre système). Un attribut peut appartenir à plusieurs groupes. Alimenté par l'import du catalogue.
+CREATE TABLE element_membre (
+    id          INTEGER PRIMARY KEY,
+    groupe_id   INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,
+    attribut_id INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,
+    UNIQUE (groupe_id, attribut_id)
+);
+ALTER TABLE element_membre ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX idx_element_membre_uid ON element_membre(uid);
+CREATE TRIGGER trg_element_membre_uid AFTER INSERT ON element_membre FOR EACH ROW WHEN NEW.uid IS NULL
+BEGIN UPDATE element_membre SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
+CREATE INDEX idx_element_membre_attribut ON element_membre(attribut_id);

@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.22.0">
+<meta name="version" content="0.23.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -336,6 +336,7 @@
   #cyDetail .dhead{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
   #cyDetail .ddef{font-size:11px;margin:2px 0 5px;white-space:pre-wrap}
   #cyDetail .dsec{font-size:9.5px;font-weight:600;color:var(--muted);letter-spacing:.03em;text-transform:uppercase;margin:6px 0 1px}
+  #cyDetail .dgroup summary{cursor:pointer;font-size:11px;padding:2px 0}
   #cyDetail .dcount{font-size:10px;color:var(--muted);margin-bottom:6px}
   #cyStats{position:absolute;right:10px;top:10px;font-family:var(--mono);font-size:10.5px;color:var(--muted);
     background:rgba(255,255,255,.85);border-radius:6px;padding:3px 8px;border:1px solid var(--line)}
@@ -489,9 +490,10 @@
           <h3>Correspondances applicatives</h3>
           <p>L'onglet <b>Correspondances</b> (Fiches) relie le modèle métier aux éléments de systèmes applicatifs (SolidWorks, 3DEXPERIENCE…), sans dupliquer leurs données.</p>
           <ul>
-            <li><b>Systèmes et catalogue</b> : ajoute un système, puis <b>Importe son catalogue</b> depuis une base Class Architect (.sqlite) ou un fichier CSV / Excel (colonnes <code>nom</code>, <code>titre</code>, <code>genre</code> classe ou attribut, <code>type</code>, <code>parent</code>). La version de la source (tag ou commit) est conservée.</li>
+            <li><b>Systèmes et catalogue</b> : ajoute un système, puis <b>Importe son catalogue</b> depuis une base Class Architect (.sqlite) ou un fichier CSV / Excel (colonnes <code>groupe</code> et <code>attribut</code>, une ligne par couple : un attribut présent dans plusieurs groupes est répété ; colonnes facultatives <code>titre</code>, <code>type</code>, <code>description</code>). La version de la source (tag ou commit) est conservée.</li>
             <li><b>Réimport</b> : les éléments sont rapprochés par nom technique. Un élément qui n'est plus dans la source devient <i>orphelin</i> (signalé en italique) sans perdre ses correspondances ; « Retirer les orphelins » les nettoie.</li>
             <li><b>Matrice</b> : une ligne par propriété (ou objet) métier, une colonne par système. Tape un nom dans « + ajouter » pour relier ; une propriété peut viser plusieurs éléments d'un même système, et la correspondance est indépendante de l'affectation des propriétés aux objets. Une propriété se relie à des attributs, un objet à des classes.</li>
+            <li><b>Dans le diagramme</b> : un objet relié à un groupe d'attributs (une classe pour Class Architect) affiche dans son panneau de détail le système, le groupe et ses attributs ; « → » indique la propriété métier reliée, « ↑ » un attribut hérité d'une classe parente. Aucune propriété n'est créée dans le modèle.</li>
             <li>Filtres « sans correspondance » et « avec un élément orphelin », et export CSV de la matrice. Le catalogue d'un système peut être filtré sur les éléments sans correspondant métier.</li>
           </ul>
         </section>
@@ -952,7 +954,7 @@
 
           <details id="corrSystemes" style="margin-top:14px">
             <summary style="cursor:pointer;font-weight:600">Systèmes et catalogue applicatif</summary>
-            <p class="hint">Un système est une application (SolidWorks, 3DEXPERIENCE…). Son catalogue est importé depuis une base <b>Class Architect</b> (fichier .sqlite) ou depuis un fichier CSV / Excel aux colonnes <code>nom</code> (obligatoire), <code>titre</code>, <code>genre</code> (classe ou attribut), <code>type</code>, <code>parent</code>, <code>description</code>. Un réimport met à jour par nom technique ; ce qui n'est plus dans la source est marqué orphelin (les correspondances sont conservées).</p>
+            <p class="hint">Un système est une application (SolidWorks, 3DEXPERIENCE…). Son catalogue est importé depuis une base <b>Class Architect</b> (fichier .sqlite) ou depuis un fichier CSV / Excel aux colonnes <code>groupe</code> et <code>attribut</code> (une ligne par couple), et au besoin <code>titre</code>, <code>type</code>, <code>description</code>. Les colonnes <code>nom</code>, <code>genre</code> (groupe, classe ou attribut) et <code>parent</code> restent acceptées. Un réimport met à jour par nom technique ; ce qui n'est plus dans la source est marqué orphelin (les correspondances sont conservées).</p>
             <div class="mgbar">
               <input type="text" id="corrSysNom" placeholder="Nom du nouveau système (ex : SolidWorks)" autocomplete="off">
               <select id="corrSysType"><option value="autre">Autre application</option><option value="class-architect">Class Architect (3DEXPERIENCE)</option></select>
@@ -973,7 +975,7 @@
               <span class="mgcount" id="corrCatCount"></span>
             </div>
             <div class="mgtablewrap"><table class="mgtable">
-              <thead><tr><th>Nom technique</th><th>Genre</th><th>Titre</th><th>Type</th><th>Parent</th><th>Correspondances</th></tr></thead>
+              <thead><tr><th>Nom technique</th><th>Genre</th><th>Titre</th><th>Type</th><th>Groupes / parent</th><th>Correspondances</th></tr></thead>
               <tbody id="corrCatBody"></tbody>
             </table></div>
             <p class="mgmsg" id="corrCatMsg"></p>
@@ -1227,11 +1229,16 @@ const REL_GLYPHS = {
 const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
-const SCHEMA_VERSION = 12; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.22'; // à incrémenter à chaque commit taggé
+const SCHEMA_VERSION = 13; // à incrémenter ici ET dans metamodele.sql à chaque migration
+const APP_VERSION = 'v0.23'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.23', date:'2026-12-10', items:[
+    "Diagramme : quand un objet est relié à un groupe d'attributs d'un système (onglet Correspondances), son panneau de détail affiche le système, le groupe et tous ses attributs. Le libellé métier apparaît à côté de chaque attribut relié à une propriété. L'export HTML du diagramme montre les mêmes informations.",
+    "Import des catalogues : le lien entre les groupes et leurs attributs est maintenant conservé, y compris pour un attribut présent dans plusieurs groupes. Avec un fichier CSV / Excel, mettez les colonnes « groupe » et « attribut », une ligne par couple. Avec Class Architect, une classe joue le rôle du groupe et ses attributs hérités sont affichés.",
+    "Catalogues déjà importés : réimportez-les une fois pour récupérer ces liens. Les anciens modèles sont mis à niveau à l'ouverture (nouvelle version du fichier, à enregistrer)."
+  ]},
   { version:'v0.22', date:'2026-12-09', items:[
     "Nouvel onglet Fiches › Correspondances : relie les propriétés (et les objets) du modèle métier aux éléments de systèmes applicatifs (SolidWorks, 3DEXPERIENCE…), sans recopier leurs données. Une propriété métier peut viser plusieurs éléments d'un même système ; la vue est une matrice, une ligne par propriété (ou objet), une colonne par système.",
     "Systèmes et catalogue : on importe le catalogue d'un système depuis une base Class Architect (.sqlite, classes et attributs) ou depuis un fichier CSV / Excel. Un réimport met à jour par nom technique ; ce qui n'existe plus dans la source est marqué orphelin sans perdre ses correspondances. La version de la source (tag ou commit) est conservée.",
@@ -1822,11 +1829,25 @@ BEGIN UPDATE correspondance SET uid = lower(hex(randomblob(16))) WHERE rowid = N
 CREATE UNIQUE INDEX idx_correspondance_objet ON correspondance(objet_id, element_id) WHERE objet_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_correspondance_propriete ON correspondance(propriete_id, element_id) WHERE propriete_id IS NOT NULL;
 CREATE INDEX idx_correspondance_element ON correspondance(element_id);
+
+-- v13 : rattachement des attributs à leurs groupes (une classe Class Architect, ou un groupe d'attributs
+-- d'un autre système). Un attribut peut appartenir à plusieurs groupes. Alimenté par l'import du catalogue.
+CREATE TABLE element_membre (
+    id          INTEGER PRIMARY KEY,
+    groupe_id   INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,
+    attribut_id INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,
+    UNIQUE (groupe_id, attribut_id)
+);
+ALTER TABLE element_membre ADD COLUMN uid TEXT;
+CREATE UNIQUE INDEX idx_element_membre_uid ON element_membre(uid);
+CREATE TRIGGER trg_element_membre_uid AFTER INSERT ON element_membre FOR EACH ROW WHEN NEW.uid IS NULL
+BEGIN UPDATE element_membre SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END;
+CREATE INDEX idx_element_membre_attribut ON element_membre(attribut_id);
 `;
 
 let SQL=null, db=null, fileHandle=null, dbName="modele.db", viewMode='fiches';
 let dirty=false, backupTimer=null;
-let cy=null, cySvgReady=false, natureColor={}, domaineFill={}, cyNatures=[], cyDomaines=[], cyNiveaux=[], cyTags=[], cyPropsByObj={}, cyLiensByObj={};
+let cy=null, cySvgReady=false, natureColor={}, domaineFill={}, cyNatures=[], cyDomaines=[], cyNiveaux=[], cyTags=[], cyPropsByObj={}, cyLiensByObj={}, cyCorrByObj={};
 let cyImpact=null, impactSelectedNode=null;
 let cyLayoutAuto=true, cyImpactLayoutAuto=true;
 const CY_LARGE_GRAPH_THRESHOLD=300;
@@ -2235,7 +2256,7 @@ function ensureSaisieViews(d){
 }
 // Tables dont chaque ligne porte un identifiant stable (uid), dans l'ordre d'affichage des résumés
 const UID_TABLES = ['objet','propriete','applicabilite','relation','verbe_relation','contrainte','domaine','classe_objet',
-  'discipline','niveau_detail','tag','objet_tag','type_enumere','valeur_enumeree','grandeur_physique','unite','lien_exigence','filtre_diagramme','systeme','element_applicatif','correspondance'];
+  'discipline','niveau_detail','tag','objet_tag','type_enumere','valeur_enumeree','grandeur_physique','unite','lien_exigence','filtre_diagramme','systeme','element_applicatif','element_membre','correspondance'];
 /* v6 -> v7 (idempotent) : table meta + colonne uid. Les uid des lignes existantes sont
    déterministes (« objet-12 ») : deux personnes qui migrent la même base v6 obtiennent les
    mêmes, ce qui permet de comparer ou fusionner leurs versions. Les lignes créées ensuite
@@ -2316,8 +2337,20 @@ function migrateV12(d){
   d.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_correspondance_propriete ON correspondance(propriete_id, element_id) WHERE propriete_id IS NOT NULL");
   d.run("CREATE INDEX IF NOT EXISTS idx_correspondance_element ON correspondance(element_id)");
 }
+/* v12 -> v13 (idempotent) : rattachement des attributs applicatifs à leurs groupes. */
+function migrateV13(d){
+  d.run("CREATE TABLE IF NOT EXISTS element_membre (\n    id INTEGER PRIMARY KEY,\n"
+    +"    groupe_id INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,\n"
+    +"    attribut_id INTEGER NOT NULL REFERENCES element_applicatif(id) ON DELETE CASCADE,\n    UNIQUE (groupe_id, attribut_id)\n)");
+  const cols=(d.exec("PRAGMA table_info(element_membre)")[0]||{values:[]}).values.map(v=>v[1]);
+  if(!cols.includes('uid')) d.run("ALTER TABLE element_membre ADD COLUMN uid TEXT");
+  d.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_element_membre_uid ON element_membre(uid)");
+  d.run("CREATE TRIGGER IF NOT EXISTS trg_element_membre_uid AFTER INSERT ON element_membre FOR EACH ROW WHEN NEW.uid IS NULL\n"
+    +"BEGIN UPDATE element_membre SET uid = lower(hex(randomblob(16))) WHERE rowid = NEW.rowid; END");
+  d.run("CREATE INDEX IF NOT EXISTS idx_element_membre_attribut ON element_membre(attribut_id)");
+}
 // Met une base (ouverte, ou version GitLab à comparer/fusionner) au schéma courant
-function migrateSchema(d){ migrateV7(d); migrateV8(d); migrateV9(d); migrateV10(d); migrateV11(d); migrateV12(d); }
+function migrateSchema(d){ migrateV7(d); migrateV8(d); migrateV9(d); migrateV10(d); migrateV11(d); migrateV12(d); migrateV13(d); }
 async function openBytes(bytes,name){
   await ensureSql();
   glDetach(); // un modèle ouvert depuis le disque n'est relié à GitLab que si glOpen le relie ensuite
@@ -2340,7 +2373,7 @@ async function openBytes(bytes,name){
     // passés par ce garde-fou avant l'introduction du filtre par statut dans le diagramme)
     const filtreCols = exec("PRAGMA table_info(filtre_diagramme)").map(c=>c.name);
     if(!filtreCols.includes('statuts')){ run("ALTER TABLE filtre_diagramme ADD COLUMN statuts TEXT"); }
-    migrateSchema(db); // v6 -> v7 : table meta + uid ; v7 -> v8 : nom technique des relations ; v8 -> v9 : disposition des configurations ; v9 -> v10 : niveau de détail ; v10 -> v11 : tags ; v11 -> v12 : correspondances applicatives
+    migrateSchema(db); // v6 -> v7 : table meta + uid ; v7 -> v8 : nom technique des relations ; v8 -> v9 : disposition des configurations ; v9 -> v10 : niveau de détail ; v10 -> v11 : tags ; v11 -> v12 : correspondances applicatives ; v12 -> v13 : groupes d'attributs
     run("PRAGMA user_version = "+SCHEMA_VERSION); // schéma déjà à jour, juste jamais marqué : on rattrape la version au vol
   }
   const rep=repairOrphans();
@@ -3198,16 +3231,17 @@ function renderCorrCatalogue(){
   if(!sid){ el('corrCatCount').textContent=''; el('corrCatMsg').textContent=''; return; }
   const q=v('corrCatSearch').trim(), f=v('corrCatFilter');
   const where=['e.systeme_id=?']; const params=[sid];
-  if(q){ where.push("(e.nom LIKE ? OR e.titre LIKE ?)"); params.push('%'+q+'%','%'+q+'%'); }
+  if(q){ where.push("(e.nom LIKE ? OR e.titre LIKE ? OR EXISTS (SELECT 1 FROM element_membre m JOIN element_applicatif g ON g.id=m.groupe_id WHERE m.attribut_id=e.id AND g.nom LIKE ?))"); params.push('%'+q+'%','%'+q+'%','%'+q+'%'); }
   if(f==='sans') where.push("NOT EXISTS (SELECT 1 FROM correspondance c WHERE c.element_id=e.id)");
   if(f==='orphelin') where.push("e.orphelin=1");
   const w=where.join(' AND ');
   const total=exec("SELECT COUNT(*) n FROM element_applicatif e WHERE "+w,params)[0].n;
-  const rows=exec(`SELECT e.*, (SELECT COUNT(*) FROM correspondance c WHERE c.element_id=e.id) nc FROM element_applicatif e WHERE ${w} ORDER BY e.genre, e.nom LIMIT ${MG_MAX_ROWS}`,params);
+  const rows=exec(`SELECT e.*, (SELECT COUNT(*) FROM correspondance c WHERE c.element_id=e.id) nc,
+    (SELECT group_concat(g.nom, ', ') FROM element_membre m JOIN element_applicatif g ON g.id=m.groupe_id WHERE m.attribut_id=e.id) groupes FROM element_applicatif e WHERE ${w} ORDER BY e.genre, e.nom LIMIT ${MG_MAX_ROWS}`,params);
   if(!rows.length) body.innerHTML='<tr><td colspan="6" class="noprops">Aucun élément.</td></tr>';
   rows.forEach(e=>{
     const tr=document.createElement('tr');
-    tr.innerHTML=`<td class="mgname">${esc(e.nom)}${e.orphelin?' <span class="mgdef">(orphelin)</span>':''}</td><td>${esc(e.genre)}</td><td>${esc(e.titre||'')}</td><td>${esc(e.type_donnee||'')}</td><td class="mono">${esc(e.parent||'')}</td><td>${e.nc||''}</td>`;
+    tr.innerHTML=`<td class="mgname">${esc(e.nom)}${e.orphelin?' <span class="mgdef">(orphelin)</span>':''}</td><td>${esc(e.genre)}</td><td>${esc(e.titre||'')}</td><td>${esc(e.type_donnee||'')}</td><td class="mono">${esc(e.groupes||e.parent||'')}</td><td>${e.nc||''}</td>`;
     body.appendChild(tr);
   });
   el('corrCatCount').textContent=total+' élément'+(total>1?'s':'');
@@ -3251,20 +3285,33 @@ function parseCsv(text){
   return rows;
 }
 const CATALOGUE_COLS = { nom:['nom','nom technique','technical_name','technical name','name'], titre:['titre','title','libelle','label'],
-  genre:['genre','kind','categorie'], type_donnee:['type','type de donnee','data_type','type_donnee'], parent:['parent','parent technique'], description:['description'] };
+  genre:['genre','kind','categorie'], type_donnee:['type','type de donnee','data_type','type_donnee'], parent:['parent','parent technique'], description:['description'],
+  groupe:['groupe',"groupe d'attributs",'groupe d\u2019attributs','groupe attributs','group','classe','class'], attribut:['attribut','attribute'] };
+// Un élément par (genre, nom). Un attribut garde la liste de tous ses groupes : une ligne par couple groupe / attribut.
 function rowsToElements(rows){
-  const norm=h=>String(h||'').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toLowerCase();
+  const norm=h=>String(h||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
   const hi=rows.findIndex(r=>r.some(c=>String(c).trim()!==''));
   if(hi<0) throw new Error("Le fichier est vide.");
   const head=rows[hi].map(norm), idx={};
   for(const [k,names] of Object.entries(CATALOGUE_COLS)){ const i=head.findIndex(h=>names.includes(h)); if(i>=0) idx[k]=i; }
-  if(idx.nom==null) throw new Error("Colonne « nom » introuvable (en-têtes reconnus : nom, nom technique, technical_name, name).");
+  if(idx.nom==null && idx.attribut==null) throw new Error("Colonne « nom » ou « attribut » introuvable (en-têtes reconnus : nom, nom technique, technical_name, name, attribut).");
   const out=new Map();
+  const upsert=(genre,nom,data)=>{
+    const key=genre+'\u0000'+nom; let it=out.get(key);
+    if(!it){ it={genre,nom,titre:null,type_donnee:null,parent:null,description:null}; if(genre==='attribut') it.groupes=new Set(); out.set(key,it); }
+    for(const [k,x] of Object.entries(data)) if(x) it[k]=x;
+    return it;
+  };
   for(const r of rows.slice(hi+1)){
     const g=k=>idx[k]==null ? '' : String(r[idx[k]]==null?'':r[idx[k]]).trim();
-    const nom=g('nom'); if(!nom) continue;
-    const genre=/class/i.test(g('genre')) ? 'classe' : 'attribut';
-    out.set(genre+'\u0000'+nom,{genre,nom,titre:g('titre')||null,type_donnee:g('type_donnee')||null,parent:g('parent')||null,description:g('description')||null});
+    const data={titre:g('titre'), type_donnee:g('type_donnee'), description:g('description')};
+    if(/class|group/i.test(g('genre'))){ // ligne qui décrit le groupe lui-même
+      const nom=g('nom')||g('groupe'); if(nom) upsert('classe',nom,{...data,parent:g('parent')});
+      continue;
+    }
+    const nom=g('attribut')||g('nom'), groupe=g('groupe')||g('parent');
+    if(groupe) upsert('classe',groupe,{});
+    if(nom){ const it=upsert('attribut',nom,data); if(groupe) it.groupes.add(groupe); }
   }
   return [...out.values()];
 }
@@ -3284,13 +3331,20 @@ async function readClassArchitect(bytes){
     const attrs=q("SELECT id,technical_name nom,data_type,description FROM attribute_definition")
       .map(r=>({genre:'attribut',nom:r.nom,titre:titres.get(r.id)||null,type_donnee:r.data_type||null,parent:null,description:r.description||null}));
     const ver=tabs.has('meta') ? (q("SELECT value FROM meta WHERE key='gitlab.base_commit'")[0]||{}).value : null;
+    if(tabs.has('class_attribute')){ // attributs déclarés par chaque classe (l'héritage est déduit de « parent » à l'affichage)
+      const parId=new Map();
+      q("SELECT ca.attribute_id id, n.technical_name classe FROM class_attribute ca JOIN classification_node n ON n.id=ca.class_id WHERE n.kind='CLASS'")
+        .forEach(r=>{ if(!parId.has(r.id)) parId.set(r.id,new Set()); parId.get(r.id).add(r.classe); });
+      const noms=new Map(q("SELECT id,technical_name nom FROM attribute_definition").map(r=>[r.nom,parId.get(r.id)||new Set()]));
+      attrs.forEach(a=>{ a.groupes=noms.get(a.nom); });
+    }
     return {items:[...classes,...attrs], versionSuggeree:ver?String(ver).slice(0,8):''};
   }finally{ src.close(); }
 }
 function importCatalogue(sid, items, fichier, version){
   const sys=exec("SELECT nom FROM systeme WHERE id=?",[sid])[0];
   const cur=new Map(exec("SELECT * FROM element_applicatif WHERE systeme_id=?",[sid]).map(e=>[e.genre+'\u0000'+e.nom,e]));
-  const seen=new Set(); let ajoutes=0, modifies=0, nouveauxOrph=0, repris=0;
+  const seen=new Set(); let ajoutes=0, modifies=0, nouveauxOrph=0, repris=0, rattaches=0, retires=0;
   run("SAVEPOINT import_catalogue");
   try{
     for(const it of items){
@@ -3304,11 +3358,26 @@ function importCatalogue(sid, items, fichier, version){
       }
     }
     for(const [key,e] of cur) if(!seen.has(key) && !e.orphelin){ run("UPDATE element_applicatif SET orphelin=1 WHERE id=?",[e.id]); nouveauxOrph++; }
+    // rattachements aux groupes : ceux d'un groupe absent de la source sont conservés (le groupe est orphelin)
+    const ids=new Map(exec("SELECT id,genre,nom FROM element_applicatif WHERE systeme_id=?",[sid]).map(e=>[e.genre+'\u0000'+e.nom,e.id]));
+    const voulus=new Set();
+    for(const it of items) for(const g of it.groupes||[]){
+      const gi=ids.get('classe\u0000'+g), ai=ids.get('attribut\u0000'+it.nom);
+      if(gi && ai) voulus.add(gi+':'+ai);
+    }
+    const presents=new Set();
+    exec("SELECT m.id,m.groupe_id,m.attribut_id,g.nom gnom FROM element_membre m JOIN element_applicatif g ON g.id=m.groupe_id WHERE g.systeme_id=?",[sid]).forEach(m=>{
+      const k=m.groupe_id+':'+m.attribut_id;
+      if(voulus.has(k)) presents.add(k);
+      else if(seen.has('classe\u0000'+m.gnom)){ run("DELETE FROM element_membre WHERE id=?",[m.id]); retires++; }
+    });
+    for(const k of voulus) if(!presents.has(k)){ const [gi,ai]=k.split(':').map(Number); run("INSERT INTO element_membre(groupe_id,attribut_id) VALUES (?,?)",[gi,ai]); rattaches++; }
     run("UPDATE systeme SET source_fichier=?, source_version=?, source_importee_le=datetime('now') WHERE id=?",[fichier,version||null,sid]);
     run("RELEASE import_catalogue");
   }catch(e){ try{ db.run("ROLLBACK TO import_catalogue"); db.run("RELEASE import_catalogue"); }catch(_){} throw e; }
   const msg="Catalogue de « "+sys.nom+" » : "+items.length+" élément(s) lu(s), "+ajoutes+" ajouté(s), "+modifies+" mis à jour"
-    +(repris?", "+repris+" repris":"")+(nouveauxOrph?", "+nouveauxOrph+" devenu(s) orphelin(s) (absents de la source)":"")+".";
+    +(repris?", "+repris+" repris":"")+(nouveauxOrph?", "+nouveauxOrph+" devenu(s) orphelin(s) (absents de la source)":"")
+    +(rattaches?", "+rattaches+" rattachement(s) à un groupe ajouté(s)":"")+(retires?", "+retires+" retiré(s)":"")+".";
   el('corrImportMsg').textContent=msg; toast(msg,"ok");
   renderCorrespondances();
 }
@@ -3515,6 +3584,43 @@ function decorateNodeLabel(nom, classe, domaine){
   if(domaine && domaine!=='— sans domaine') bits.push('('+domaine+')');
   return bits.length ? nom+'\n'+bits.join(' ') : nom;
 }
+// Pour chaque objet relié à des groupes d'attributs : système, groupe, attributs (ceux du groupe puis ceux
+// hérités de ses parents) et, pour chacun, les propriétés métier qui lui correspondent.
+function correspondancesByObjet(){
+  const liens=exec(`SELECT c.objet_id, e.id, e.nom, e.titre, e.parent, e.orphelin, e.systeme_id, s.nom systeme
+    FROM correspondance c JOIN element_applicatif e ON e.id=c.element_id JOIN systeme s ON s.id=e.systeme_id
+    WHERE c.objet_id IS NOT NULL ORDER BY s.nom COLLATE NOCASE, e.nom`);
+  const res={}; if(!liens.length) return res;
+  const groupes=new Map(exec("SELECT id,systeme_id,nom,parent FROM element_applicatif WHERE genre='classe'").map(g=>[g.systeme_id+'\u0000'+g.nom,g]));
+  const membres=new Map();
+  exec("SELECT m.groupe_id, a.id, a.nom, a.titre, a.orphelin FROM element_membre m JOIN element_applicatif a ON a.id=m.attribut_id ORDER BY a.nom")
+    .forEach(a=>{ if(!membres.has(a.groupe_id)) membres.set(a.groupe_id,[]); membres.get(a.groupe_id).push(a); });
+  const metier=new Map();
+  exec("SELECT c.element_id, p.nom FROM correspondance c JOIN propriete p ON p.id=c.propriete_id ORDER BY p.nom COLLATE NOCASE")
+    .forEach(c=>{ if(!metier.has(c.element_id)) metier.set(c.element_id,[]); metier.get(c.element_id).push(c.nom); });
+  for(const l of liens){
+    const attributs=[], vus=new Set(), parcourus=new Set();
+    for(let g=l; g && !parcourus.has(g.id); g=g.parent ? groupes.get(l.systeme_id+'\u0000'+g.parent) : null){
+      parcourus.add(g.id);
+      for(const a of membres.get(g.id)||[]){
+        if(vus.has(a.id)) continue; vus.add(a.id);
+        attributs.push({nom:a.nom, titre:a.titre, orphelin:a.orphelin, herite:g.id===l.id?'':g.nom, metier:metier.get(a.id)||[]});
+      }
+    }
+    (res[l.objet_id]=res[l.objet_id]||[]).push({systeme:l.systeme, nom:l.nom, titre:l.titre, orphelin:l.orphelin, attributs});
+  }
+  return res;
+}
+function buildCorrDetailHtml(corr){
+  if(!corr.length) return '';
+  const orph=x=>x.orphelin?' <i title="Absent de la dernière source importée">(orphelin)</i>':'';
+  return `<div class="dsec">Correspondances systèmes</div>` + corr.map(c=>
+    `<details class="dgroup" open><summary title="${esc(c.titre||'')}"><b>${esc(c.systeme)}</b> · groupe « ${esc(c.nom)} »${orph(c)} (${c.attributs.length})</summary>`
+    + (c.attributs.length ? c.attributs.map(a=>
+        `<div class="dprop"><span title="${esc([a.titre, a.herite?'hérité de '+a.herite:''].filter(Boolean).join(' — '))}">${esc(a.nom)}${a.herite?' ↑':''}${orph(a)}</span><span>${a.metier.length?'→ '+esc(a.metier.join(', ')):''}</span></div>`).join('')
+      : `<div class="dprop"><span style="font-style:italic">aucun attribut connu : réimporte le catalogue</span></div>`)
+    + `</details>`).join('');
+}
 function buildCyElements(){
   const objs = exec(`SELECT o.id,o.uid,o.nom,o.definition,o.statut,
       COALESCE(d.nom,'— sans domaine') AS domaine, COALESCE(c.nom,'— sans nature') AS classe,
@@ -3544,6 +3650,7 @@ function buildCyElements(){
   cyLiensByObj = {};
   exec("SELECT id,objet_id,iri_externe,systeme_externe,commentaire FROM lien_exigence WHERE objet_id IS NOT NULL ORDER BY systeme_externe,iri_externe")
     .forEach(l=>{ (cyLiensByObj[l.objet_id]=cyLiensByObj[l.objet_id]||[]).push(l); });
+  cyCorrByObj = correspondancesByObjet();
 
   const rels = exec(`SELECT r.id,r.type,vb.nom,r.source_id,r.cible_id,r.card_source,r.card_cible
                      FROM relation r LEFT JOIN verbe_relation vb ON vb.id=r.verbe_id`);
@@ -4014,6 +4121,7 @@ function buildNodeDetailHtml(node, withEdit){
       }).join('') : `<div class="dprop"><span style="color:var(--muted);font-style:italic">aucune propriété</span></div>`)
     + `<div class="dsec">Relations</div>`
     + (rels || `<div class="dprop"><span style="color:var(--muted);font-style:italic">aucune relation</span></div>`)
+    + buildCorrDetailHtml(cyCorrByObj[+node.id().slice(1)]||[])
     + (liens.length ? `<div class="dsec">Liens externes</div>` + liens.map(l=>
         `<div class="dprop"><span>${esc(l.systeme_externe)}</span><span title="${esc(l.commentaire||'')}">${linkHtml(l.iri_externe, shortIri(l.iri_externe))}</span></div>`).join('') : '')
     + `</div>`;
@@ -4081,6 +4189,7 @@ function renderStaticDiagramHtml(o){
   #detail.hidden{display:none}
   #detail .dname{font-family:var(--mono);font-weight:700;font-size:12.5px;display:block;margin-bottom:2px}
   #detail .dmeta{color:var(--muted);font-size:10px;margin-bottom:5px}
+  #detail .dgroup summary{cursor:pointer;font-size:11px;padding:2px 0}
   #detail .dsec{font-size:9.5px;font-weight:600;color:#667;text-transform:uppercase;margin:6px 0 1px}
   #detail .ddef{font-size:11px;margin:2px 0 5px;white-space:pre-wrap}
   #detail .dprop{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-top:1px dashed var(--line);font-family:var(--mono);font-size:10.5px}
@@ -5088,6 +5197,7 @@ const GL_LABELS = { // [singulier, pluriel, féminin]
   grandeur_physique:['grandeur','grandeurs',1], unite:['unité','unités',1], lien_exigence:['lien externe','liens externes',0],
   filtre_diagramme:['filtre du diagramme','filtres du diagramme',0],
   systeme:['système applicatif','systèmes applicatifs',0], element_applicatif:['élément applicatif','éléments applicatifs',0],
+  element_membre:['rattachement à un groupe','rattachements à un groupe',0],
   correspondance:['correspondance','correspondances',1]
 };
 function glChanges(baseBytes, d=db){
@@ -5309,7 +5419,7 @@ const MERGE_COLS = { nom:'nom', definition:'définition', description:'descripti
   role_source:'rôle source', role_cible:'rôle cible', nom_technique:'nom technique', disposition:'disposition des objets', valeur:'valeur', libelle:'libellé', message:'message',
   severite:'sévérité', code:'code', symbole:'symbole', iri_externe:'IRI externe', systeme_externe:'système externe',
   objet_id:'objet', propriete_id:'propriété', relation_id:'relation', grandeur_id:'grandeur', commentaire:'commentaire',
-  genre:'genre', titre:'titre', type_donnee:'type de donnée', parent:'parent', orphelin:'orphelin', systeme_id:'système', element_id:'élément applicatif',
+  genre:'genre', titre:'titre', type_donnee:'type de donnée', parent:'parent', orphelin:'orphelin', systeme_id:'système', element_id:'élément applicatif', groupe_id:'groupe', attribut_id:'attribut',
   source_fichier:'fichier source', source_version:'version de la source', source_importee_le:'date d\u2019import',
   favori:'favori', natures:'natures', domaines:'domaines', statuts:'statuts', niveaux:'niveaux', tags:'tags', tag_id:'tag' };
 function mergeSchema(d){
@@ -5364,12 +5474,13 @@ function mergeModels(baseBytes, mineDb, theirsBytes, choices, who){
         case 'objet_tag': return 'tag « '+n('tag',r.tag_id)+' » de « '+n('objet',r.objet_id)+' »';
         case 'lien_exigence': return 'lien externe '+r.iri_externe;
         case 'element_applicatif': return r.genre+' « '+r.nom+' » de « '+n('systeme',r.systeme_id)+' »';
+        case 'element_membre': return 'rattachement de « '+n('element_applicatif',r.attribut_id)+' » au groupe « '+n('element_applicatif',r.groupe_id)+' »';
         case 'correspondance': return 'correspondance de « '+(r.objet_id?n('objet',r.objet_id):n('propriete',r.propriete_id))+' » vers « '+n('element_applicatif',r.element_id)+' »';
         case 'unite': return r.symbole;
         case 'discipline': return r.code+(r.nom?' '+r.nom:'');
         default: return r.nom!=null ? String(r.nom) : r.uid;
       } };
-    const what=(t,r)=>{ const l=label(t,r); return ['applicabilite','objet_tag','relation','valeur_enumeree','contrainte','lien_exigence','element_applicatif','correspondance'].includes(t) ? l : GL_LABELS[t][0]+' « '+l+' »'; };
+    const what=(t,r)=>{ const l=label(t,r); return ['applicabilite','objet_tag','relation','valeur_enumeree','contrainte','lien_exigence','element_applicatif','element_membre','correspondance'].includes(t) ? l : GL_LABELS[t][0]+' « '+l+' »'; };
     const val=(s,c,v)=> v==null||v==='' ? '(vide)' : c==='disposition' ? '(modifiée)' : s.fks[c] ? label(s.fks[c], find(s.fks[c],v)) : String(v);
     const diffTxt=(s,a,b)=>s.cmp.filter(c=>a[c]!==b[c]).map(c=>(MERGE_COLS[c]||c)+' : '+val(s,c,b[c])).join(' ; ');
     const changed=(s,a,b)=>s.cmp.filter(c=>a[c]!==b[c]);

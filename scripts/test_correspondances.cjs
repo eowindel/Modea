@@ -111,13 +111,44 @@ const check = (label, ok, detail = '') => {
   // migration v11 -> v12
   w.__b = new Uint8Array(fs.readFileSync(moto));
   await w.eval(`(async()=>{ await ensureSql(); const d=new SQL.Database(__b);
-    d.run("DROP TABLE correspondance"); d.run("DROP TABLE element_applicatif"); d.run("DROP TABLE systeme"); d.run("PRAGMA user_version=11");
+    d.run("DROP TABLE element_membre"); d.run("DROP TABLE correspondance"); d.run("DROP TABLE element_applicatif"); d.run("DROP TABLE systeme"); d.run("PRAGMA user_version=11");
     await openBytes(d.export(),'v11.db'); d.close(); })()`);
   check('migration v11 -> v12 : version, tables, uid',
-    q('PRAGMA user_version')[0].user_version === 12
-    && ['systeme', 'element_applicatif', 'correspondance'].every(t => q(`SELECT 1 n FROM pragma_table_info('${t}') WHERE name='uid'`).length === 1));
+    q('PRAGMA user_version')[0].user_version === w.eval('SCHEMA_VERSION')
+    && ['systeme', 'element_applicatif', 'element_membre', 'correspondance'].every(t => q(`SELECT 1 n FROM pragma_table_info('${t}') WHERE name='uid'`).length === 1));
   set('corrSysNom', 'Test'); w.eval('addSysteme()');
   check('migration : un système s\'ajoute avec son uid', q('SELECT uid FROM systeme')[0].uid.length === 32);
+
+  // groupes d'attributs (issues #42 et #43) : un attribut partagé, réimport, héritage et panneau du diagramme
+  set('corrSysNom', 'PLM'); w.eval('addSysteme()');
+  const plm = q("SELECT id FROM systeme WHERE nom='PLM'")[0].id;
+  const imp = csv => { w.__g = csv; w.eval(`importCatalogue(${plm}, rowsToElements(parseCsv(__g)), 'g.csv', '')`); };
+  const membres = () => q(`SELECT g.nom||'/'||a.nom x, m.uid FROM element_membre m JOIN element_applicatif g ON g.id=m.groupe_id JOIN element_applicatif a ON a.id=m.attribut_id WHERE g.systeme_id=${plm} ORDER BY x`);
+  imp('groupe;attribut;titre\nPiece;masse;Masse brute\nAssemblage;masse;\nPiece;matiere;\n');
+  check('groupes : un attribut partagé est gardé dans chaque groupe', membres().map(m => m.x).join() === 'Assemblage/masse,Piece/masse,Piece/matiere', JSON.stringify(membres()));
+  const uidAvant = membres()[1].uid;
+  imp('groupe;attribut\nPiece;masse\nAssemblage;masse\n');
+  check('groupes : réimport retire le rattachement disparu sans changer les uid restants', membres().map(m => m.x).join() === 'Assemblage/masse,Piece/masse' && membres()[1].uid === uidAvant);
+  imp('nom;genre;parent\nBase;groupe;\nPiece;groupe;Base\ncode;attribut;Base\nmasse;attribut;Piece\n');
+  const o2 = q('SELECT id,nom FROM objet ORDER BY id')[0], p2 = q('SELECT id,nom FROM propriete ORDER BY id')[0];
+  w.eval(`addCorrespondance(${p2.id}, ${plm}, 'masse')`);
+  set('corrKind', 'objet'); w.eval(`addCorrespondance(${o2.id}, ${plm}, 'Piece')`); set('corrKind', 'propriete');
+  const c = w.eval('correspondancesByObjet()')[o2.id].find(x => x.systeme === 'PLM');
+  check('panneau : attributs du groupe et hérités, avec le libellé métier',
+    c.attributs.map(a => a.nom + ':' + a.herite + ':' + a.metier.join()).join('|') === `masse::${p2.nom}|code:Base:`, JSON.stringify(c));
+  const html = w.eval(`buildCorrDetailHtml(correspondancesByObjet()[${o2.id}])`);
+  check('panneau : système, groupe et libellé affichés', html.includes('PLM') && html.includes('groupe « Piece »') && html.includes('→ ' + p2.nom));
+  w.__ca3 = await ca(`d.run("CREATE TABLE class_attribute(class_id INTEGER, attribute_id INTEGER)"); d.run("INSERT INTO class_attribute VALUES (2,1),(3,1),(2,2)");`);
+  const lu3 = await w.eval(`readClassArchitect(__ca3)`);
+  check('Class Architect : classes de chaque attribut lues',
+    [...lu3.items.find(i => i.nom === 'ATT_FORK_LEN').groupes].sort().join() === 'Engine,Fork');
+
+  // migration v12 -> v13
+  w.__b = new Uint8Array(fs.readFileSync(moto));
+  await w.eval(`(async()=>{ const d=new SQL.Database(__b); d.run("DROP TABLE element_membre"); d.run("PRAGMA user_version=12");
+    await openBytes(d.export(),'v12.db'); d.close(); })()`);
+  check('migration v12 -> v13 : version, table, uid',
+    q('PRAGMA user_version')[0].user_version === 13 && q("SELECT 1 n FROM pragma_table_info('element_membre') WHERE name='uid'").length === 1);
 
   console.log(failures ? failures + ' échec(s)' : 'Tout est OK');
   process.exit(failures ? 1 : 0);
