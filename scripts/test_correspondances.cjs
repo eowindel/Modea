@@ -148,7 +148,7 @@ const check = (label, ok, detail = '') => {
   await w.eval(`(async()=>{ const d=new SQL.Database(__b); d.run("DROP TABLE element_membre"); d.run("PRAGMA user_version=12");
     await openBytes(d.export(),'v12.db'); d.close(); })()`);
   check('migration v12 -> v13 : version, table, uid',
-    q('PRAGMA user_version')[0].user_version === 13 && q("SELECT 1 n FROM pragma_table_info('element_membre') WHERE name='uid'").length === 1);
+    q('PRAGMA user_version')[0].user_version === w.eval('SCHEMA_VERSION') && q("SELECT 1 n FROM pragma_table_info('element_membre') WHERE name='uid'").length === 1);
 
   console.log(failures ? failures + ' échec(s)' : 'Tout est OK');
   process.exit(failures ? 1 : 0);
