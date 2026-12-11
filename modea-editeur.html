@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.25.0">
+<meta name="version" content="0.26.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -134,6 +134,11 @@
   #importBody{overflow-y:auto;padding:12px 20px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
   #importBody h3{font-size:14px;margin:14px 0 4px}
   #importBody .imperr{color:var(--danger)}
+  #nlOverlay{position:fixed;inset:0;background:rgba(10,20,24,.45);z-index:100;display:flex;align-items:center;justify-content:center;padding:24px}
+  #nlModal{background:var(--surface);border-radius:14px;max-width:480px;width:100%;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+  #nlTopbar{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid var(--line-strong);flex:0 0 auto}
+  #nlBody{padding:14px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+  #nlBody .nlrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   #changelogOverlay{position:fixed;inset:0;background:rgba(10,20,24,.45);z-index:100;
     display:flex;align-items:center;justify-content:center;padding:24px}
   #changelogModal{background:var(--surface);border-radius:14px;max-width:520px;width:100%;max-height:80vh;
@@ -583,6 +588,30 @@
       <button class="btn ghost sm" id="changelogCloseBtn">Fermer ✕</button>
     </div>
     <div id="changelogBody"></div>
+  </div>
+</div>
+
+<div id="nlOverlay" class="hidden">
+  <div id="nlModal" role="dialog" aria-modal="true" aria-label="Nouvel objet lié">
+    <div id="nlTopbar">
+      <span class="brand-mini" id="nlTitle">Nouvel objet lié</span>
+      <button class="btn ghost sm" id="nlCloseBtn" type="button">Fermer ✕</button>
+    </div>
+    <div id="nlBody">
+      <div class="field"><label><span class="lab">Nom du nouvel objet</span><input type="text" id="nl_nom" autocomplete="off"></label></div>
+      <div class="field"><label><span class="lab">Sens de la relation</span><select id="nl_sens"></select></label></div>
+      <div class="field"><label><span class="lab">Verbe de la relation</span><input type="text" id="nl_verbe" list="dl_relNom" placeholder="porte, est rattaché à…" autocomplete="off"></label></div>
+      <div class="field"><label><span class="lab">Type de lien</span><select id="nl_type"></select></label></div>
+      <div class="nlrow">
+        <div class="field"><label><span class="lab">Cardinalité source</span><select id="nl_cs"></select></label></div>
+        <div class="field"><label><span class="lab">Cardinalité cible</span><select id="nl_cc"></select></label></div>
+      </div>
+      <div class="field"><label><span class="lab">Nature</span><input type="text" id="nl_classe" list="dl_classe" autocomplete="off"></label></div>
+      <div class="field"><label><span class="lab">Domaine</span><input type="text" id="nl_domaine" list="dl_domaine" autocomplete="off"></label></div>
+      <div class="field"><label><span class="lab">Niveau de détail</span><input type="text" id="nl_niveau" list="dl_niveau" autocomplete="off"></label></div>
+      <div class="dmeta" id="nlPreview" style="font-family:var(--mono)"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn ghost" id="nlCancelBtn" type="button">Annuler</button><button class="btn" id="nlOkBtn" type="button">Créer l'objet et la relation</button></div>
+    </div>
   </div>
 </div>
 
@@ -1243,10 +1272,14 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 14; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.25'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.26'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.26', date:'2026-12-11', items:[
+    "Diagramme : nouveau bouton « + Objet lié » dans le panneau de détail d'un objet. Il ouvre une petite fenêtre pour créer un nouvel objet et la relation qui le relie à l'objet choisi, en une seule fois : nom, sens, verbe, type de lien et cardinalités. La nature, le domaine et le niveau de détail sont préremplis avec ceux de l'objet de départ.",
+    "Le nouvel objet apparaît à côté de son voisin et est sélectionné ; le reste du diagramme ne bouge pas. Si un objet porte déjà ce nom, la création est refusée."
+  ]},
   { version:'v0.25', date:'2026-12-10', items:[
     "Écran d'accueil animé : des flocons de neige se rassemblent pour dessiner le logo Modea, qui prend ensuite forme en 3D et suit doucement la souris. L'animation s'arrête dès qu'un modèle est ouvert. Si le système demande de réduire les animations, le logo est affiché fixe."
   ]},
@@ -3863,7 +3896,8 @@ async function renderDiagram(){
     container: el('cy'),
     elements: [...elements.nodes, ...elements.edges],
     style: cyStyle(cyIsLarge),
-    layout: { name: resolveCyLayout('cyLayout', elements.nodes.length, cyLayoutAuto), animate:false, padding:36 },
+    layout: cyKeepPos ? { name:'preset', positions:n=>cyKeepPos[n.id()], fit:false }
+                      : { name: resolveCyLayout('cyLayout', elements.nodes.length, cyLayoutAuto), animate:false, padding:36 },
     // gros graphe : aretes/etiquettes masquees pendant le pan/zoom (redessinees a l'arret) +
     // rendu en texture pendant l'interaction + pixelRatio reduit — recommandations officielles
     // de Cytoscape pour garder la navigation fluide avec beaucoup d'elements
@@ -3892,6 +3926,17 @@ async function renderDiagram(){
   fillCySearch();
   applyCyExternalLinks();
   updateCyStats();
+  if(cyKeepPos && cyAfterRender){
+    const nn=cy.getElementById(cyAfterRender.id), voisin=cy.getElementById(cyAfterRender.near);
+    if(nn.nonempty() && voisin.nonempty()){
+      const k=voisin.neighborhood('node.obj').length-1; // rang du nouveau nœud autour de son voisin
+      const a=k*Math.PI/3, d=180, p=voisin.position();
+      nn.position({x:p.x+d*Math.cos(a), y:p.y+d*Math.sin(a)});
+      cy.animate({center:{eles:nn}},{duration:250});
+      onCyNodeSelected(nn);
+    }
+  }
+  cyKeepPos=null; cyAfterRender=null;
 }
 // Liens externes (issue #39) : un nœud par IRI, relié par un trait pointillé aux objets qu'il vise.
 // Ajoutés/retirés à la demande (case « afficher les liens externes ») : ils ne font partie ni des
@@ -4162,7 +4207,7 @@ function buildNodeDetailHtml(node, withEdit){
   }).join('');
   return `<div class="dfiche">
     <div class="dhead"><span class="dname">${esc(d.nom)}</span>
-      ${withEdit?`<button type="button" class="btn ghost sm" data-edit-uid="${esc(d.uid)}" title="Ouvrir cet objet dans le formulaire de modification">Modifier</button>`:''}</div>
+      ${withEdit?`<span style="display:flex;gap:4px;flex:none"><button type="button" class="btn ghost sm" data-newlink-uid="${esc(d.uid)}" title="Créer un nouvel objet et le relier à celui-ci">+ Objet lié</button><button type="button" class="btn ghost sm" data-edit-uid="${esc(d.uid)}" title="Ouvrir cet objet dans le formulaire de modification">Modifier</button></span>`:''}</div>
     <div class="dmeta">${meta}</div>`
     + (tags.length ? `<div class="dmeta">Tags : ${tags.map(esc).join(', ')}</div>` : '')
     + (d.definition ? `<div class="ddef">${esc(d.definition)}</div>` : '')
@@ -4189,6 +4234,73 @@ function renderCyDetail(){
   host.classList.remove('hidden');
   host.innerHTML = (nodes.length>1 ? `<div class="dcount">${nodes.length} objets sélectionnés</div>` : '')
     + nodes.map(n=>buildNodeDetailHtml(n,true)).join('');
+}
+// Nouvel objet créé depuis un objet du diagramme, avec sa relation (v0.26).
+let nlFrom=null;          // objet de départ {id, uid, nom}
+let cyKeepPos=null;       // positions à conserver au prochain rendu du diagramme
+let cyAfterRender=null;   // {id, near} : nœud à placer près de son voisin et à sélectionner après le rendu
+function nlSensOptions(nom){
+  const s=el('nl_sens'); s.innerHTML='';
+  [['out','« '+nom+' » → nouvel objet'],['in','nouvel objet → « '+nom+' »']].forEach(([val,lib])=>{
+    const o=document.createElement('option'); o.value=val; o.textContent=lib; s.appendChild(o);
+  });
+}
+function updateNlPreview(){
+  if(!nlFrom) return;
+  const nouveau=v('nl_nom').trim()||'nouvel objet';
+  const [s,t]= v('nl_sens')==='in' ? [nouveau,nlFrom.nom] : [nlFrom.nom,nouveau];
+  const g=relGlyph(v('nl_type')), verbe=v('nl_verbe').trim();
+  el('nlPreview').textContent=`${s}  [${v('nl_cs')}] ${g.gauche}${verbe?' '+verbe+' ':''}${g.droite} [${v('nl_cc')}]  ${t}`;
+}
+function openNewLinked(uid){
+  const o=exec(`SELECT o.id,o.uid,o.nom,d.nom domaine,c.nom classe,n.nom niveau FROM objet o
+                LEFT JOIN domaine d ON d.id=o.domaine_id LEFT JOIN classe_objet c ON c.id=o.classe_id
+                LEFT JOIN niveau_detail n ON n.id=o.niveau_id WHERE o.uid=?`,[uid])[0];
+  if(!o) return toast("Cet objet n'existe plus","err");
+  nlFrom=o;
+  const fill=(id,vals,def)=>{ const s=el(id); s.innerHTML=''; vals.forEach(x=>{ const op=document.createElement('option'); op.value=x; op.textContent=x; if(x===def) op.selected=true; s.appendChild(op); }); };
+  fill('nl_type',REL_TYPES,'association');
+  [...el('nl_type').options].forEach(op=>{ op.textContent=relGlyph(op.value).court+'  '+relGlyph(op.value).lib; });
+  fill('nl_cs',CARDS,'1'); fill('nl_cc',CARDS,'0..*');
+  nlSensOptions(o.nom);
+  el('nl_nom').value=''; el('nl_verbe').value='';
+  el('nl_classe').value=o.classe||''; el('nl_domaine').value=o.domaine||''; el('nl_niveau').value=o.niveau||'';
+  el('nlTitle').textContent='Nouvel objet lié à « '+o.nom+' »';
+  updateNlPreview();
+  el('nlOverlay').classList.remove('hidden');
+  focus('nl_nom');
+}
+function closeNewLinked(){ el('nlOverlay').classList.add('hidden'); nlFrom=null; }
+function createNewLinked(){
+  if(!nlFrom) return;
+  const nom=v('nl_nom').trim();
+  if(!nom) return toast("Donne un nom au nouvel objet","err");
+  if(exec("SELECT 1 FROM objet WHERE nom=?",[nom]).length) return toast("Un objet s'appelle déjà « "+nom+" » : choisis un autre nom","err");
+  if(!exec("SELECT 1 FROM objet WHERE id=?",[nlFrom.id]).length){ closeNewLinked(); return toast("L'objet de départ n'existe plus","err"); }
+  let newId=null;
+  try{
+    const did=ensureDomaine(v('nl_domaine'));
+    const cid=ensureClasse(v('nl_classe'));
+    const nvid=ensureNiveau(v('nl_niveau'));
+    run("INSERT INTO objet(nom,domaine_id,classe_id,niveau_id) VALUES (?,?,?,?)",[nom,did,cid,nvid]);
+    newId=exec("SELECT id FROM objet WHERE nom=?",[nom])[0].id;
+    const vid=ensureVerbeRelation(v('nl_verbe'));
+    const [sid,tid]= v('nl_sens')==='in' ? [newId,nlFrom.id] : [nlFrom.id,newId];
+    run("INSERT INTO relation(verbe_id,type,source_id,cible_id,card_source,card_cible) VALUES (?,?,?,?,?,?)",
+        [vid,v('nl_type'),sid,tid,v('nl_cs'),v('nl_cc')]);
+  }catch(e){
+    if(newId!=null){ try{ run("DELETE FROM objet WHERE id=?",[newId]); }catch(_){} } // pas d'objet orphelin si la relation échoue
+    return toast(friendly(e),"err");
+  }
+  // le graphe garde ses positions : seul le nouveau nœud est placé, près de son voisin
+  if(cy){
+    cyKeepPos={}; cy.nodes().forEach(n=>{ cyKeepPos[n.id()]={x:n.position('x'),y:n.position('y')}; });
+    cyAfterRender={ id:'n'+newId, near:'n'+nlFrom.id };
+  }
+  const depart=nlFrom.nom;
+  closeNewLinked();
+  refreshAll();
+  toast("Objet « "+nom+" » créé et relié à « "+depart+" »","ok");
 }
 function openObjetFicheFromDiagram(uid){
   loadObjetForm(uid); switchToTab('pObjet');
@@ -6384,7 +6496,14 @@ function wire(){
   el('cyClearFocus').onclick=clearCyFocus;
   el('cyDetail').addEventListener('click', e=>{
     const b=e.target.closest('button[data-edit-uid]'); if(b) openObjetFicheFromDiagram(b.dataset.editUid);
+    const nb=e.target.closest('button[data-newlink-uid]'); if(nb) openNewLinked(nb.dataset.newlinkUid);
   });
+  el('nlCloseBtn').onclick=el('nlCancelBtn').onclick=closeNewLinked;
+  el('nlOkBtn').onclick=createNewLinked;
+  el('nlOverlay').addEventListener('click', e=>{ if(e.target===el('nlOverlay')) closeNewLinked(); });
+  ['nl_nom','nl_verbe','nl_type','nl_cs','nl_cc','nl_sens'].forEach(id=>el(id).addEventListener('input',updateNlPreview));
+  el('nl_nom').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); createNewLinked(); } });
+  document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !el('nlOverlay').classList.contains('hidden')) closeNewLinked(); });
   el('cyDepth').addEventListener('change', ()=>{ if(cySelectedNode && cySelectedNode.inside()) onCyNodeSelected(cySelectedNode); });
   el('cyShowProps').addEventListener('change', applyCyLabelMode);
   el('cyShowRel').addEventListener('change', applyCyRelLabelMode);
