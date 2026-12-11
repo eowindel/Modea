@@ -17,7 +17,7 @@ PRAGMA foreign_keys = ON;   -- OFF par défaut sous SQLite : à réactiver à CH
 -- Version de schéma : à incrémenter à chaque migration (nouvelle table/colonne),
 -- ici et dans SCHEMA_BASE (modea-editeur.html) en parallèle. Sert à openBytes() côté
 -- éditeur pour détecter un fichier trop ancien plutôt que de planter en silence.
-PRAGMA user_version = 14;
+PRAGMA user_version = 15;
 
 -- -----------------------------------------------------------------------------
 --  Domaine fonctionnel — regroupement métier des objets (facultatif mais utile)
@@ -646,3 +646,7 @@ CREATE INDEX idx_element_membre_attribut ON element_membre(attribut_id);
 
 -- v14 : codes discipline (discipline de l'objet) retenus par les configurations du diagramme.
 ALTER TABLE filtre_diagramme ADD COLUMN disciplines TEXT;      -- JSON : codes cochés ; NULL = tous
+
+-- v15 : sous-natures. Une nature peut être rattachée à une nature parente (classement seulement,
+-- pas d'héritage de propriétés) ; filtrer sur la parente inclut ses sous-natures.
+ALTER TABLE classe_objet ADD COLUMN parent_id INTEGER REFERENCES classe_objet(id) ON DELETE SET NULL;

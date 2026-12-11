@@ -86,7 +86,7 @@ const check = (label, ok, detail = '') => {
   await w.eval(`(async()=>{ const d=new SQL.Database(__b); d.run("ALTER TABLE filtre_diagramme DROP COLUMN disciplines"); d.run("PRAGMA user_version=13");
     await openBytes(d.export(),'v13.db'); d.close(); })()`);
   check('migration v13 -> v14 : version et colonne',
-    q('PRAGMA user_version')[0].user_version === 14 && q("SELECT 1 n FROM pragma_table_info('filtre_diagramme') WHERE name='disciplines'").length === 1);
+    q('PRAGMA user_version')[0].user_version === w.eval('SCHEMA_VERSION') && q("SELECT 1 n FROM pragma_table_info('filtre_diagramme') WHERE name='disciplines'").length === 1);
 
   console.log(failures ? failures + ' échec(s)' : 'Tout est OK');
   process.exit(failures ? 1 : 0);

@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.29.1">
+<meta name="version" content="0.30.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -200,6 +200,9 @@
   .checks{display:flex;gap:16px;margin:4px 0 13px}
   .check{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px}
   .check input{accent-color:var(--accent);width:15px;height:15px}
+  .refadd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+  .refadd input,.refadd select{width:auto;min-width:180px}
+  .refadd input,.refadd select,select[data-nature-parent]{font:inherit;font-size:12.5px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink)}
   .actions{display:flex;gap:8px;margin-top:4px}
   .hint{font-size:11.5px;color:var(--muted);margin-top:-6px;margin-bottom:12px}
   .arrowline{font-family:var(--mono);text-align:center;color:var(--muted);font-size:12px;margin:2px 0 10px}
@@ -436,7 +439,7 @@
           </ul>
           <p>Trois axes de classement d'un objet, indépendants et combinables :</p>
           <ul>
-            <li><b>Nature</b> — son stéréotype/sa forme (Produit, Fiche, Document…). Ne fait <i>pas</i> hériter de propriétés.</li>
+            <li><b>Nature</b> — son stéréotype/sa forme (Produit, Fiche, Document…). Ne fait <i>pas</i> hériter de propriétés. Une nature peut avoir des sous-natures (Fiches → Référentiel → Natures, colonne « Nature parente ») : filtrer sur la parente inclut ses sous-natures.</li>
             <li><b>Domaine</b> — son regroupement fonctionnel dans l'organisation (Conception, Ventes, Qualité…).</li>
             <li><b>Discipline</b> — le métier technique concerné (ex : « 10 — Mécanique »), identifié par un code.</li>
           </ul>
@@ -1049,8 +1052,14 @@
             </table></div>
           </div>
           <div id="refViewClasse" class="hidden">
+            <p class="hint">Une nature peut être rattachée à une nature parente : filtrer sur la parente inclut ses sous-natures.</p>
+            <div class="refadd">
+              <input type="text" id="refNatureNom" placeholder="Nouvelle nature" aria-label="Nom de la nouvelle nature" autocomplete="off">
+              <select id="refNatureParent" aria-label="Nature parente de la nouvelle nature"></select>
+              <button type="button" class="btn ghost sm" id="refNatureAdd">Ajouter</button>
+            </div>
             <div class="mgtablewrap"><table class="mgtable">
-              <thead><tr><th>Nom</th><th>Description</th><th>Objets</th><th></th></tr></thead>
+              <thead><tr><th>Nom</th><th>Description</th><th>Nature parente</th><th>Objets</th><th></th></tr></thead>
               <tbody id="ref_classe_body"></tbody>
             </table></div>
           </div>
@@ -1283,11 +1292,17 @@ const REL_GLYPHS = {
 const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
-const SCHEMA_VERSION = 14; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.29.1'; // à incrémenter à chaque commit taggé
+const SCHEMA_VERSION = 15; // à incrémenter ici ET dans metamodele.sql à chaque migration
+const APP_VERSION = 'v0.30'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.30', date:'2026-12-11', items:[
+    "Natures : on peut maintenant définir des sous-natures. Dans Fiches, Référentiel, Natures, choisissez la « Nature parente » d'une nature, ou ajoutez directement une nouvelle nature. Les sous-natures ne font pas hériter de propriétés.",
+    "Filtres : choisir une nature parente dans la liste des objets montre aussi les objets de ses sous-natures. Dans le Diagramme et l'export HTML, cocher ou décocher une parente entraîne ses sous-natures.",
+    "La liste des objets et le panneau de détail du Diagramme affichent le chemin complet (par exemple Produit › Équipement).",
+    "Le modèle est mis à niveau à l'ouverture. Une fois enregistré, ouvrez-le avec cette version de Modea ou une plus récente."
+  ]},
   { version:'v0.29.1', date:'2026-12-11', items:[
     "Diagramme : la fenêtre « + Objet lié » reprend les tags de l'objet de départ, comme la nature, le domaine et le niveau de détail. On peut les retirer ou en ajouter avant de créer l'objet."
   ]},
@@ -1931,6 +1946,10 @@ CREATE INDEX idx_element_membre_attribut ON element_membre(attribut_id);
 
 -- v14 : codes discipline (discipline de l'objet) retenus par les configurations du diagramme.
 ALTER TABLE filtre_diagramme ADD COLUMN disciplines TEXT;      -- JSON : codes cochés ; NULL = tous
+
+-- v15 : sous-natures. Une nature peut être rattachée à une nature parente (classement seulement,
+-- pas d'héritage de propriétés) ; filtrer sur la parente inclut ses sous-natures.
+ALTER TABLE classe_objet ADD COLUMN parent_id INTEGER REFERENCES classe_objet(id) ON DELETE SET NULL;
 `;
 
 let SQL=null, db=null, fileHandle=null, dbName="modele.db", viewMode='fiches';
@@ -2442,8 +2461,13 @@ function migrateV14(d){
   const cols=(d.exec("PRAGMA table_info(filtre_diagramme)")[0]||{values:[]}).values.map(v=>v[1]);
   if(cols.length && !cols.includes('disciplines')) d.run("ALTER TABLE filtre_diagramme ADD COLUMN disciplines TEXT");
 }
+/* v14 -> v15 (idempotent) : nature parente. */
+function migrateV15(d){
+  const cols=(d.exec("PRAGMA table_info(classe_objet)")[0]||{values:[]}).values.map(v=>v[1]);
+  if(cols.length && !cols.includes('parent_id')) d.run("ALTER TABLE classe_objet ADD COLUMN parent_id INTEGER REFERENCES classe_objet(id) ON DELETE SET NULL");
+}
 // Met une base (ouverte, ou version GitLab à comparer/fusionner) au schéma courant
-function migrateSchema(d){ migrateV7(d); migrateV8(d); migrateV9(d); migrateV10(d); migrateV11(d); migrateV12(d); migrateV13(d); migrateV14(d); }
+function migrateSchema(d){ migrateV7(d); migrateV8(d); migrateV9(d); migrateV10(d); migrateV11(d); migrateV12(d); migrateV13(d); migrateV14(d); migrateV15(d); }
 async function openBytes(bytes,name){
   await ensureSql();
   glDetach(); // un modèle ouvert depuis le disque n'est relié à GitLab que si glOpen le relie ensuite
@@ -2466,7 +2490,7 @@ async function openBytes(bytes,name){
     // passés par ce garde-fou avant l'introduction du filtre par statut dans le diagramme)
     const filtreCols = exec("PRAGMA table_info(filtre_diagramme)").map(c=>c.name);
     if(!filtreCols.includes('statuts')){ run("ALTER TABLE filtre_diagramme ADD COLUMN statuts TEXT"); }
-    migrateSchema(db); // v6 -> v7 : table meta + uid ; v7 -> v8 : nom technique des relations ; v8 -> v9 : disposition des configurations ; v9 -> v10 : niveau de détail ; v10 -> v11 : tags ; v11 -> v12 : correspondances applicatives ; v12 -> v13 : groupes d'attributs ; v13 -> v14 : filtre code discipline
+    migrateSchema(db); // v6 -> v7 : table meta + uid ; v7 -> v8 : nom technique des relations ; v8 -> v9 : disposition des configurations ; v9 -> v10 : niveau de détail ; v10 -> v11 : tags ; v11 -> v12 : correspondances applicatives ; v12 -> v13 : groupes d'attributs ; v13 -> v14 : filtre code discipline ; v14 -> v15 : nature parente
     run("PRAGMA user_version = "+SCHEMA_VERSION); // schéma déjà à jour, juste jamais marqué : on rattrape la version au vol
   }
   const rep=repairOrphans();
@@ -3054,7 +3078,10 @@ function refreshAll(){
   fillDatalist('dl_unite',exec("SELECT DISTINCT symbole FROM unite ORDER BY symbole").map(r=>r.symbole));
   fillDatalist('dl_systemeExterne',exec("SELECT DISTINCT systeme_externe FROM lien_exigence ORDER BY systeme_externe").map(r=>r.systeme_externe));
 
-  fillFilterSelect('mgObjNature', exec("SELECT DISTINCT COALESCE(c.nom,'— sans nature') n FROM objet o LEFT JOIN classe_objet c ON c.id=o.classe_id ORDER BY n").map(r=>r.n), 'Toutes natures');
+  { const sel=el('mgObjNature'), cur=sel.value;
+    const list=natureFilterList(new Set(exec("SELECT DISTINCT COALESCE(c.nom,'— sans nature') n FROM objet o LEFT JOIN classe_objet c ON c.id=o.classe_id").map(r=>r.n)));
+    sel.innerHTML='<option value="">Toutes natures</option>'+list.map(n=>`<option value="${esc(n.nom)}">${'\u00a0\u00a0\u00a0'.repeat(n.depth)}${esc(n.nom)}</option>`).join('');
+    if(cur && list.some(n=>n.nom===cur)) sel.value=cur; }
   fillFilterSelect('mgObjDomaine', exec("SELECT DISTINCT COALESCE(d.nom,'— sans domaine') n FROM objet o LEFT JOIN domaine d ON d.id=o.domaine_id ORDER BY n").map(r=>r.n), 'Tous domaines');
   fillFilterSelect('mgObjNiveau', exec("SELECT nd.nom n FROM niveau_detail nd WHERE EXISTS (SELECT 1 FROM objet o WHERE o.niveau_id=nd.id) ORDER BY nd.id").map(r=>r.n)
     .concat(exec("SELECT 1 FROM objet WHERE niveau_id IS NULL LIMIT 1").length?['— sans niveau']:[]), 'Tous niveaux');
@@ -3100,12 +3127,82 @@ function statutSelectHtml(kind, id, statut){
     + `</select>`;
 }
 
+/* ---- Natures et sous-natures (v15) : un arbre. Les parcours ignorent les boucles, qu'un autre outil
+   que cet éditeur pourrait écrire dans la base. ---- */
+const NO_NATURE = '— sans nature';
+// toutes les natures dans l'ordre de l'arbre (parente puis ses sous-natures), avec profondeur et chemin
+function natureTree(){
+  const rows=exec("SELECT id,nom,description,parent_id FROM classe_objet ORDER BY nom");
+  const ids=new Set(rows.map(r=>r.id)), enfants=new Map(), out=[], vus=new Set();
+  rows.forEach(r=>{ const k=ids.has(r.parent_id)?r.parent_id:null; if(!enfants.has(k)) enfants.set(k,[]); enfants.get(k).push(r); });
+  const visit=(r,depth,chemin)=>{
+    if(vus.has(r.id)) return; vus.add(r.id);
+    const path=chemin?chemin+' › '+r.nom:r.nom;
+    out.push({...r, depth, path});
+    (enfants.get(r.id)||[]).forEach(c=>visit(c,depth+1,path));
+  };
+  (enfants.get(null)||[]).forEach(r=>visit(r,0,''));
+  rows.forEach(r=>visit(r,0,'')); // restes d'une boucle : montrés à la racine pour pouvoir la corriger
+  return out;
+}
+function naturePaths(){ return new Map(natureTree().map(n=>[n.nom,n.path])); }
+// la nature elle-même et toutes ses descendantes (identifiants)
+function natureAndDescendants(id, tree){
+  const set=new Set([id]); let grow=true;
+  while(grow){ grow=false; tree.forEach(n=>{ if(set.has(n.parent_id) && !set.has(n.id)){ set.add(n.id); grow=true; } }); }
+  return set;
+}
+// natures à proposer dans un filtre : celles utilisées et leurs parentes, dans l'ordre de l'arbre
+function natureFilterList(used){
+  const tree=natureTree(), byId=new Map(tree.map(n=>[n.id,n])), keep=new Set();
+  tree.forEach(n=>{ if(used.has(n.nom)){ let x=n; while(x && !keep.has(x.id)){ keep.add(x.id); x=byId.get(x.parent_id); } } });
+  const list=tree.filter(n=>keep.has(n.id)).map(n=>({nom:n.nom, depth:n.depth}));
+  if(used.has(NO_NATURE)) list.unshift({nom:NO_NATURE, depth:0});
+  return list;
+}
+// cocher ou décocher une nature entraîne ses sous-natures (les lignes qui la suivent, plus profondes)
+function cascadeNatureCheck(host, input){
+  const all=[...host.querySelectorAll('input[data-nature]')], i=all.indexOf(input), depth=+input.dataset.depth;
+  for(let j=i+1;j<all.length && +all[j].dataset.depth>depth;j++) all[j].checked=input.checked;
+}
+function setNatureParent(id, parentId){
+  const tree=natureTree();
+  if(parentId!=null && natureAndDescendants(id,tree).has(parentId)){ toast("Une nature ne peut pas être rattachée à elle-même ni à l'une de ses sous-natures","err"); refreshAll(); return; }
+  run("UPDATE classe_objet SET parent_id=? WHERE id=?",[parentId,id]);
+  toast("Nature parente enregistrée","ok"); refreshAll();
+}
+function addNature(){
+  const nom=v('refNatureNom').trim(), parent=+v('refNatureParent')||null;
+  if(!nom) return toast("Donne un nom à la nature","err");
+  if(exec("SELECT 1 FROM classe_objet WHERE nom=?",[nom]).length) return toast("La nature « "+nom+" » existe déjà : change sa nature parente dans la liste","err");
+  run("INSERT INTO classe_objet(nom,parent_id) VALUES (?,?)",[nom,parent]);
+  clear(['refNatureNom']); toast("Nature « "+nom+" » ajoutée","ok"); refreshAll();
+}
+function natureOptionsHtml(list, selected){
+  return list.map(n=>`<option value="${n.id}"${n.id===selected?' selected':''}>${'\u00a0\u00a0\u00a0'.repeat(n.depth)}${esc(n.nom)}</option>`).join('');
+}
+function renderRefNature(){
+  const tree=natureTree(), body=el('ref_classe_body');
+  const sel=el('refNatureParent'), cur=+sel.value;
+  sel.innerHTML='<option value="">— aucune</option>'+natureOptionsHtml(tree,cur);
+  if(!tree.length){ body.innerHTML='<tr><td colspan="5" class="noprops">Aucun élément.</td></tr>'; return; }
+  body.innerHTML=tree.map(r=>{
+    const n=exec("SELECT COUNT(*) n FROM objet WHERE classe_id=?",[r.id])[0].n;
+    const nsub=tree.filter(c=>c.parent_id===r.id).length;
+    const interdits=natureAndDescendants(r.id,tree);
+    return `<tr><td style="padding-left:${10+r.depth*18}px">${r.depth?'<span aria-hidden="true">└ </span>':''}${esc(r.nom)}</td><td>${r.description?esc(r.description):''}</td>
+      <td><select data-nature-parent="${r.id}" aria-label="Nature parente de ${esc(r.nom)}"><option value="">— aucune</option>${natureOptionsHtml(tree.filter(c=>!interdits.has(c.id)),r.parent_id)}</select></td><td>${n}</td>
+      <td class="mgactions"><button class="btn xs danger" data-ref="classe" data-id="${r.id}" ${n||nsub?'disabled':''}${nsub?' title="Cette nature a des sous-natures"':''}>Supprimer</button></td></tr>`;
+  }).join('');
+}
+
 /* ---- Objets : liste filtrable/cherchable avec detail depliable ---- */
 function renderMgObjets(){
   const search=v('mgObjSearch').trim(), nature=v('mgObjNature'), domaine=v('mgObjDomaine'), niveau=v('mgObjNiveau'), discipline=v('mgObjDiscipline'), tag=v('mgObjTag'), statut=v('mgObjStatut');
   const where=[]; const params=[];
   if(search){ where.push("(o.nom LIKE ? OR o.definition LIKE ?)"); params.push('%'+search+'%','%'+search+'%'); }
-  if(nature){ where.push("COALESCE(c.nom,'— sans nature')=?"); params.push(nature); }
+  if(nature===NO_NATURE) where.push("o.classe_id IS NULL");
+  else if(nature){ where.push("o.classe_id IN (WITH RECURSIVE sous(id) AS (SELECT id FROM classe_objet WHERE nom=? UNION SELECT c2.id FROM classe_objet c2 JOIN sous ON c2.parent_id=sous.id) SELECT id FROM sous)"); params.push(nature); }
   if(domaine){ where.push("COALESCE(d.nom,'— sans domaine')=?"); params.push(domaine); }
   if(niveau){ where.push("COALESCE(nd.nom,'— sans niveau')=?"); params.push(niveau); }
   if(discipline){ where.push("disc.code=?"); params.push(discipline); }
@@ -3123,10 +3220,11 @@ function renderMgObjets(){
   const body=el('mgObjBody'); body.innerHTML='';
   const fills=domaineFills(), objetTags=tagsByObjet();
   if(!rows.length) body.innerHTML='<tr><td colspan="9" class="noprops">Aucun objet.</td></tr>';
+  const chemins=naturePaths();
   rows.forEach(o=>{
     const tr=document.createElement('tr'); tr.className='mgrow'; tr.dataset.id=o.id;
     tr.innerHTML=`<td><span class="mgname">${esc(o.nom)}</span>${o.definition?`<span class="mgdef">${esc(o.definition)}</span>`:''}</td>
-      <td>${esc(o.classe)}</td><td><span class="domchip" style="background:${fills[o.domaine]||NO_DOMAIN_FILL}">${esc(o.domaine)}</span></td>
+      <td>${esc(chemins.get(o.classe)||o.classe)}</td><td><span class="domchip" style="background:${fills[o.domaine]||NO_DOMAIN_FILL}">${esc(o.domaine)}</span></td>
       <td>${o.niveau?esc(o.niveau):'—'}</td>
       <td>${objetTags.has(o.id)?'<span class="taglist">'+objetTags.get(o.id).map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')+'</span>':'—'}</td>
       <td>${o.disc_code?esc(o.disc_code)+' — '+esc(o.disc_nom):'—'}</td><td>${o.nprop}</td>
@@ -3534,7 +3632,7 @@ const REF_CONFIGS = {
     usageSql:"SELECT COUNT(*) n FROM objet WHERE domaine_id=?", usageLabel:'objet(s)' },
   classe: { table:'classe_objet', label:'Nature', body:'ref_classe_body',
     listSql:"SELECT id,nom,description FROM classe_objet ORDER BY nom",
-    usageSql:"SELECT COUNT(*) n FROM objet WHERE classe_id=?", usageLabel:'objet(s)' },
+    usageSql:"SELECT (SELECT COUNT(*) FROM objet WHERE classe_id=?1)+(SELECT COUNT(*) FROM classe_objet WHERE parent_id=?1) n", usageLabel:'objet(s) ou sous-nature(s)' },
   niveau: { table:'niveau_detail', label:'Niveau de détail', body:'ref_niveau_body',
     listSql:"SELECT id,nom,description FROM niveau_detail ORDER BY id",
     usageSql:"SELECT COUNT(*) n FROM objet WHERE niveau_id=?", usageLabel:'objet(s)' },
@@ -3583,7 +3681,7 @@ function renderRefGrandeur(){
 // « Supprimer » ligne à ligne (une valeur utilisée n'est jamais touchée).
 const REF_UNUSED = [
   { label:'domaine(s)', table:'domaine', nomSql:'t.nom', where:"NOT EXISTS (SELECT 1 FROM objet o WHERE o.domaine_id=t.id)" },
-  { label:'nature(s)', table:'classe_objet', nomSql:'t.nom', where:"NOT EXISTS (SELECT 1 FROM objet o WHERE o.classe_id=t.id)" },
+  { label:'nature(s)', table:'classe_objet', nomSql:'t.nom', where:"NOT EXISTS (WITH RECURSIVE sous(id) AS (SELECT t.id UNION SELECT c.id FROM classe_objet c JOIN sous ON c.parent_id=sous.id) SELECT 1 FROM objet o WHERE o.classe_id IN sous)" },
   { label:'niveau(x) de détail', table:'niveau_detail', nomSql:'t.nom', where:"NOT EXISTS (SELECT 1 FROM objet o WHERE o.niveau_id=t.id)" },
   { label:'tag(s)', table:'tag', nomSql:'t.nom', where:"NOT EXISTS (SELECT 1 FROM objet_tag ot WHERE ot.tag_id=t.id)" },
   { label:'discipline(s)', table:'discipline', nomSql:"t.code||' — '||t.nom",
@@ -3612,7 +3710,7 @@ function cleanUnusedRef(){
   toast(total+" valeur(s) inutilisée(s) supprimée(s) du référentiel","ok"); refreshAll();
 }
 function renderRefTables(){
-  renderRefSimple('domaine'); renderRefSimple('classe'); renderRefSimple('niveau'); renderRefSimple('tag'); renderRefSimple('verbe');
+  renderRefSimple('domaine'); renderRefNature(); renderRefSimple('niveau'); renderRefSimple('tag'); renderRefSimple('verbe');
   renderRefDisc(); renderRefGrandeur();
 }
 function setRefSubView(name){
@@ -4078,10 +4176,11 @@ function updateCyStats(){
 }
 function renderCyLegendFilters(){
   const hostN=el('cyFilterNature'); hostN.innerHTML='';
-  cyNatures.forEach(n=>{
-    const row=document.createElement('label'); row.className='check'; row.style.display='flex';
-    row.innerHTML=`<input type="checkbox" checked data-nature="${esc(n)}"><span class="cyswatch" style="background:${natureColor[n]}"></span>${esc(n)}`;
-    row.querySelector('input').addEventListener('change', applyCyFilters);
+  natureFilterList(new Set(cyNatures)).forEach(({nom:n,depth})=>{
+    const row=document.createElement('label'); row.className='check'; row.style.display='flex'; row.style.paddingLeft=(depth*18)+'px';
+    // une parente sans objet à elle n'a pas de couleur : pastille vide
+    row.innerHTML=`<input type="checkbox" checked data-nature="${esc(n)}" data-depth="${depth}"><span class="cyswatch" style="background:${natureColor[n]||'transparent'}"></span>${esc(n)}`;
+    row.querySelector('input').addEventListener('change', e=>{ cascadeNatureCheck(hostN, e.target); applyCyFilters(); });
     hostN.appendChild(row);
   });
   const hostD=el('cyFilterDomaine'); hostD.innerHTML='';
@@ -4359,7 +4458,7 @@ function buildNodeDetailHtml(node, withEdit){
   const d = node.data();
   const disc = d.discCode ? d.discCode+(d.discNom?' — '+d.discNom:'') : null;
   const tags = (d.tags||[]).filter(t=>t!==NO_TAG);
-  const meta = [d.classe, d.domaine, d.niveau, disc, STATUT_LABELS[d.statut]||d.statut].filter(Boolean).map(esc).join(' · ');
+  const meta = [naturePaths().get(d.classe)||d.classe, d.domaine, d.niveau, disc, STATUT_LABELS[d.statut]||d.statut].filter(Boolean).map(esc).join(' · ');
   const rels = node.connectedEdges().not('.lien-ext').map(e=>{
     const sortant = e.source().id()===node.id();
     const autre = (sortant ? e.target() : e.source()).data('nom');
@@ -4602,8 +4701,13 @@ function renderStaticDiagramHtml(o){
       var hostN=document.getElementById('filterNature'); hostN.innerHTML='';
       NATURES.forEach(function(nt){
         var row=document.createElement('label');
-        row.innerHTML='<input type="checkbox" checked data-nature="'+escHtml(nt.nom)+'"><span class="swatch" style="background:'+escHtml(nt.color)+'"></span>'+escHtml(nt.nom);
-        row.querySelector('input').addEventListener('change', applyFilters);
+        row.style.paddingLeft=(nt.depth*18)+'px';
+        row.innerHTML='<input type="checkbox" checked data-nature="'+escHtml(nt.nom)+'" data-depth="'+nt.depth+'"><span class="swatch" style="background:'+escHtml(nt.color)+'"></span>'+escHtml(nt.nom);
+        row.querySelector('input').addEventListener('change', function(){
+          var all=Array.prototype.slice.call(hostN.querySelectorAll('input')), i=all.indexOf(this);
+          for(var j=i+1;j<all.length && +all[j].dataset.depth>nt.depth;j++) all[j].checked=this.checked;
+          applyFilters();
+        });
         hostN.appendChild(row);
       });
       var hostD=document.getElementById('filterDomaine'); hostD.innerHTML='';
@@ -4688,8 +4792,9 @@ function buildDiagramHtmlExport(){
   // listes de filtre : construites depuis les noeuds exportes eux-memes (classe/domaine/color
   // deja presents dans buildCyElements()) pour rester coherentes avec ce qui a ete exporte,
   // meme si le graphe source a ete filtre avant l'export
-  const natures = [...new Map(visibleNodes.map(n=>[n.data('classe'), n.data('color')]))]
-    .map(([nom,color])=>({nom,color})).sort((a,b)=>a.nom.localeCompare(b.nom));
+  const couleurs = new Map(visibleNodes.map(n=>[n.data('classe'), n.data('color')]));
+  const natures = natureFilterList(new Set(couleurs.keys()))
+    .map(({nom,depth})=>({nom, depth, color:couleurs.get(nom)||'transparent'}));
   const domaines = [...new Map(visibleNodes.map(n=>[n.data('domaine'), n.data('fill')]))]
     .map(([nom,fill])=>({nom,fill})).sort((a,b)=>a.nom.localeCompare(b.nom));
 
@@ -4929,6 +5034,9 @@ function emitSkosScheme(out, table, schemeLocalName, bucket, slugFor, opts){
     if(opts.notation && r.code!=null) line += ' ; skos:notation '+lit(r.code);
     out.push(line+' .');
   });
+  // sous-natures : après les concepts, la parente pouvant venir après l'enfant dans la liste
+  if(table==='classe_objet') exec('SELECT id,parent_id FROM classe_objet WHERE parent_id IS NOT NULL ORDER BY nom')
+    .forEach(r=>{ if(iri.has(r.parent_id)) out.push(':'+iri.get(r.id)+' skos:broader :'+iri.get(r.parent_id)+' .'); });
   out.push('');
   return iri;
 }
@@ -5763,7 +5871,7 @@ const MERGE_COLS = { nom:'nom', definition:'définition', description:'descripti
   role_source:'rôle source', role_cible:'rôle cible', nom_technique:'nom technique', disposition:'disposition des objets', valeur:'valeur', libelle:'libellé', message:'message',
   severite:'sévérité', code:'code', symbole:'symbole', iri_externe:'IRI externe', systeme_externe:'système externe',
   objet_id:'objet', propriete_id:'propriété', relation_id:'relation', grandeur_id:'grandeur', commentaire:'commentaire',
-  genre:'genre', titre:'titre', type_donnee:'type de donnée', parent:'parent', orphelin:'orphelin', systeme_id:'système', element_id:'élément applicatif', groupe_id:'groupe', attribut_id:'attribut',
+  parent_id:'nature parente', genre:'genre', titre:'titre', type_donnee:'type de donnée', parent:'parent', orphelin:'orphelin', systeme_id:'système', element_id:'élément applicatif', groupe_id:'groupe', attribut_id:'attribut',
   source_fichier:'fichier source', source_version:'version de la source', source_importee_le:'date d\u2019import',
   favori:'favori', natures:'natures', domaines:'domaines', statuts:'statuts', niveaux:'niveaux', tags:'tags', disciplines:'codes discipline', tag_id:'tag' };
 function mergeSchema(d){
@@ -5838,6 +5946,16 @@ function mergeModels(baseBytes, mineDb, theirsBytes, choices, who){
       for(const [c,rt] of Object.entries(s.fks)) if(t[c]!=null){ const k=rt+':'+t[c]; if(!theirUses.has(k)) theirUses.set(k,[]); theirUses.get(k).push(what(s.t,t)); }
     }
     const remap=new Map(); const ru=u=>remap.get(u)??u;
+    // table qui se référence elle-même (natures) : repérer d'abord les éléments créés des deux côtés,
+    // sinon une sous-nature lue avant sa parente garderait l'identifiant de « ma » parente
+    for(const s of schema){
+      if(!Object.values(s.fks).includes(s.t)) continue;
+      for(const cols of s.uniques){
+        if(cols.some(c=>s.fks[c])) continue;
+        const idx=new Map([...T[s.t]].map(([u,t])=>[JSON.stringify(cols.map(c=>t[c])),u]));
+        for(const [u,m] of M[s.t]){ if(B[s.t].has(u)) continue; const u2=idx.get(JSON.stringify(cols.map(c=>m[c]))); if(u2 && !B[s.t].has(u2)) remap.set(u,u2); }
+      }
+    }
     const ins=new Map(), upd=new Map(), del=[]; // ins/upd : clé t:uid
     const remapRow=(s,r)=>{ const o={...r}; for(const c of Object.keys(s.fks)) if(o[c]!=null) o[c]=ru(o[c]); return o; };
     // élément rétabli : ses dépendants (affectations, relations…) supprimés en cascade chez l'autre reviennent avec lui
@@ -5940,14 +6058,37 @@ function mergeModels(baseBytes, mineDb, theirsBytes, choices, who){
     const tryRun=(fn,txt)=>{ try{ fn(); return true; }catch(e){ warnings.push(txt+' : non repris ('+friendly(e)+').'); return false; } };
     let nIns=0, nUpd=0, nDel=0;
     for(const d of [...del].reverse()) if(tryRun(()=>target.run('DELETE FROM '+d.s.t+' WHERE uid=?',[d.uid]), what(d.s.t,find(d.s.t,d.uid)))) nDel++;
+    // références à la même table (nature parente) : posées après coup, quand tous les éléments existent
+    const selfCols=s=>Object.keys(s.fks).filter(c=>s.fks[c]===s.t);
+    const links=[]; // {s, uid, col, to}
     for(const s of schema) for(const [k,x] of ins) if(x.s===s){
-      if(tryRun(()=>{ const r=toIds(s,x.row); const cols=s.cols.filter(c=>c in r);
+      const row={...x.row};
+      for(const c of selfCols(s)) if(row[c]!=null){ links.push({s, uid:row.uid, col:c, to:row[c]}); row[c]=null; }
+      if(tryRun(()=>{ const r=toIds(s,row); const cols=s.cols.filter(c=>c in r);
         target.run('INSERT INTO '+s.t+' ('+cols.map(c=>'"'+c+'"').join(',')+') VALUES ('+cols.map(()=>'?').join(',')+')', cols.map(c=>r[c])); }, what(s.t,x.row))) nIns++;
     }
     for(const s of schema) for(const [k,x] of upd) if(x.s===s){
-      const v=toIds(s,x.vals); const cols=Object.keys(v);
+      const vals={...x.vals};
+      for(const c of selfCols(s)) if(c in vals){ links.push({s, uid:x.uid, col:c, to:vals[c]}); delete vals[c]; }
+      if(!Object.keys(vals).length){ nUpd++; continue; }
+      const v=toIds(s,vals); const cols=Object.keys(v);
       if(s.cols.includes('maj_le')){ const a=x.m&&x.m.maj_le, b=x.t&&x.t.maj_le; v.maj_le=[a,b].filter(Boolean).sort().pop()||null; cols.push('maj_le'); }
       if(tryRun(()=>target.run('UPDATE '+s.t+' SET '+cols.map(c=>'"'+c+'"=?').join(',')+' WHERE uid=?', [...cols.map(c=>v[c]), x.uid]), what(s.t,x.m||x.t))) nUpd++;
+    }
+    const poses=[];
+    for(const l of links){
+      const q=target.exec('SELECT '+l.col+' FROM '+l.s.t+' WHERE uid=?',[l.uid])[0]; if(!q) continue;
+      const to=l.to==null?null:idOf(l.s.t,ru(l.to));
+      if(l.to!=null && to==null){ warnings.push(what(l.s.t,find(l.s.t,l.uid))+' : '+(MERGE_COLS[l.col]||l.col)+' non reprise (élément supprimé par '+who+').'); continue; }
+      target.run('UPDATE '+l.s.t+' SET '+l.col+'=? WHERE uid=?',[to,l.uid]); poses.push({...l, avant:q.values[0][0]});
+    }
+    // chacun rattache sans boucle de son côté, mais les deux réunis peuvent en faire une : on annule alors le mien
+    const boucle=l=>{ const id=idOf(l.s.t,l.uid), vus=new Set(); let x=id;
+      while(x!=null && !vus.has(x)){ vus.add(x); const r=target.exec('SELECT '+l.col+' FROM '+l.s.t+' WHERE id=?',[x])[0]; x=r?r.values[0][0]:null; if(x===id) return true; }
+      return false; };
+    for(let l; (l=poses.find(boucle)); poses.splice(poses.indexOf(l),1)){
+      target.run('UPDATE '+l.s.t+' SET '+l.col+'=? WHERE uid=?',[l.avant,l.uid]);
+      warnings.push(what(l.s.t,find(l.s.t,l.uid))+' : '+(MERGE_COLS[l.col]||l.col)+' non reprise, elle formait une boucle avec les changements de '+who+'.');
     }
     // réglages (meta) : mes changements l'emportent
     for(const k of new Set([...B.$meta.keys(), ...M.$meta.keys()])){
@@ -6544,6 +6685,11 @@ function wire(){
   el('refTabGrandeur').onclick=()=>setRefSubView('grandeur');
   el('refTabVerbe').onclick=()=>setRefSubView('verbe');
   el('refCleanUnused').onclick=cleanUnusedRef;
+  el('refNatureAdd').onclick=addNature;
+  el('refNatureNom').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); addNature(); } });
+  el('ref_classe_body').addEventListener('change',e=>{
+    const sel=e.target.closest('select[data-nature-parent]'); if(sel) setNatureParent(+sel.dataset.natureParent, +sel.value||null);
+  });
   ['ref_domaine_body','ref_classe_body','ref_niveau_body','ref_tag_body','ref_disc_body','ref_grandeur_body','ref_verbe_body'].forEach(id=>{
     el(id).addEventListener('click', e=>{
       const btn=e.target.closest('button[data-ref]'); if(!btn || btn.disabled) return;
