@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.29.0">
+<meta name="version" content="0.29.1">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -1284,10 +1284,13 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 14; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.29'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.29.1'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.29.1', date:'2026-12-11', items:[
+    "Diagramme : la fenêtre « + Objet lié » reprend les tags de l'objet de départ, comme la nature, le domaine et le niveau de détail. On peut les retirer ou en ajouter avant de créer l'objet."
+  ]},
   { version:'v0.29', date:'2026-12-11', items:[
     "Diagramme : la fenêtre « + Objet lié » permet de saisir des tags pour le nouvel objet, comme le formulaire Objet.",
     "Diagramme : après la modification d'un objet, le diagramme garde la place des objets, le zoom et les filtres, comme pour une relation. L'objet modifié reste sélectionné."
@@ -4431,7 +4434,7 @@ function openNewLinked(uid){
   fill('nl_cs',CARDS,'1'); fill('nl_cc',CARDS,'0..*');
   nlSensOptions(o.nom);
   el('nl_nom').value=''; el('nl_verbe').value='';
-  nlTags=[]; el('nl_tag').value=''; renderNlTags();
+  nlTags=(tagsByObjet().get(o.id)||[]).slice(); el('nl_tag').value=''; renderNlTags(); // tags repris de l'objet de départ
   el('nl_classe').value=o.classe||''; el('nl_domaine').value=o.domaine||''; el('nl_niveau').value=o.niveau||'';
   el('nlTitle').textContent='Nouvel objet lié à « '+o.nom+' »';
   updateNlPreview();
