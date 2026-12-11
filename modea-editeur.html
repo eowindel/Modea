@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.28.0">
+<meta name="version" content="0.29.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -369,7 +369,7 @@
   #cyImpactStats{position:absolute;right:10px;top:10px;font-family:var(--mono);font-size:10.5px;color:var(--muted);
     background:rgba(255,255,255,.85);border-radius:6px;padding:3px 8px;border:1px solid var(--line)}
 .taglist{display:flex;flex-wrap:wrap;gap:4px}
-#o_tags:not(:empty){margin-top:6px}
+#o_tags:not(:empty),#nl_tags:not(:empty){margin-top:6px}
 .tagchip{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border:1px solid var(--muted);border-radius:10px;font-size:12px;white-space:nowrap}
 .tagchip button{border:0;background:none;color:inherit;cursor:pointer;padding:0;font-size:14px;line-height:1}
 </style>
@@ -521,7 +521,7 @@
             <li><b>Disposition</b> : force dirigée (par défaut, s'en sort bien avec beaucoup de nœuds), hiérarchique, concentrique, cercle, grille.</li>
             <li><b>Filtres</b> (repliables) par nature, domaine, niveau de détail, code discipline, tag et statut pour masquer une partie du graphe. Le code discipline est celui de la discipline de l'objet.</li>
             <li><b>Focus au clic</b> : clique un objet pour estomper tout sauf son voisinage (réglable en nombre de sauts) ; clique dans le vide pour réinitialiser.</li>
-            <li><b>Cliquer une relation</b> affiche sa fiche (sens, type, verbe, cardinalités, statut) : le statut s'y change directement et <b>Modifier</b> l'ouvre dans le formulaire. Après la mise à jour, les objets ne bougent pas.</li>
+            <li><b>Cliquer une relation</b> affiche sa fiche (sens, type, verbe, cardinalités, statut) : le statut s'y change directement et <b>Modifier</b> l'ouvre dans le formulaire. Après la mise à jour d'une relation ou d'un objet, les objets ne bougent pas.</li>
             <li><b>Afficher le statut</b> (coché par défaut) : chaque objet porte la marque ✎ brouillon (contour en tirets), ✓ validé ou ✕ obsolète (estompé). Les relations obsolètes sont grisées et, quand les propriétés sont affichées, chacune porte la marque de son statut dans la liste Propriétés.</li>
             <li><b>Mode revue</b> : estompe les objets validés ou obsolètes pour ne faire ressortir que les brouillons. Le compteur en haut à droite totalise les statuts des objets affichés.</li>
             <li><b>Changer le statut</b> : sélectionne un ou plusieurs objets (Maj+clic, ou Maj+glisser pour un cadre) puis choisis le statut en haut du panneau de détail. Les objets ne bougent pas.</li>
@@ -616,6 +616,9 @@
       <div class="field"><label><span class="lab">Nature</span><input type="text" id="nl_classe" list="dl_classe" autocomplete="off"></label></div>
       <div class="field"><label><span class="lab">Domaine</span><input type="text" id="nl_domaine" list="dl_domaine" autocomplete="off"></label></div>
       <div class="field"><label><span class="lab">Niveau de détail</span><input type="text" id="nl_niveau" list="dl_niveau" autocomplete="off"></label></div>
+      <div class="field"><label><span class="lab">Tags</span><input type="text" id="nl_tag" list="dl_nl_tag" placeholder="Taper un tag puis Entrée ou virgule" autocomplete="off"></label>
+        <datalist id="dl_nl_tag"></datalist>
+        <div id="nl_tags" class="taglist"></div></div>
       <div class="dmeta" id="nlPreview" style="font-family:var(--mono)"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn ghost" id="nlCancelBtn" type="button">Annuler</button><button class="btn" id="nlOkBtn" type="button">Créer l'objet et la relation</button></div>
     </div>
@@ -1281,10 +1284,14 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 14; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.28'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.29'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.29', date:'2026-12-11', items:[
+    "Diagramme : la fenêtre « + Objet lié » permet de saisir des tags pour le nouvel objet, comme le formulaire Objet.",
+    "Diagramme : après la modification d'un objet, le diagramme garde la place des objets, le zoom et les filtres, comme pour une relation. L'objet modifié reste sélectionné."
+  ]},
   { version:'v0.28', date:'2026-12-11', items:[
     "Diagramme : un clic sur une relation affiche sa fiche (sens, type, verbe, cardinalités, statut). Le statut s'y change directement et le bouton « Modifier » ouvre la relation dans le formulaire.",
     "Après la mise à jour d'une relation, le diagramme garde la place des objets, le zoom et les filtres.",
@@ -2549,6 +2556,13 @@ function renderObjTags(){
   if(db) fillDatalist('dl_tag', allTags().filter(t=>!objTags.some(x=>sameTag(x,t))));
 }
 function commitTagInput(){ objTags=mergeTagText(objTags, v('o_tag')); el('o_tag').value=''; renderObjTags(); }
+// Même saisie de tags dans la fenêtre « + Objet lié » (v0.29).
+let nlTags=[];
+function renderNlTags(){
+  el('nl_tags').innerHTML=nlTags.map((t,i)=>`<span class="tagchip">${esc(t)}<button type="button" data-i="${i}" title="Retirer ce tag" aria-label="Retirer le tag ${esc(t)}">×</button></span>`).join('');
+  fillDatalist('dl_nl_tag', allTags().filter(t=>!nlTags.some(x=>sameTag(x,t))));
+}
+function commitNlTagInput(){ nlTags=mergeTagText(nlTags, v('nl_tag')); el('nl_tag').value=''; renderNlTags(); }
 // Ne touche que ce qui change : les liens conservés gardent leur identifiant (fusion GitLab/GitHub).
 function setObjetTags(objetId, noms){
   const ids=noms.map(nom=>{
@@ -2651,6 +2665,8 @@ function addOrUpdateObjet(){
       setObjetTags(exec("SELECT id FROM objet WHERE nom=?",[nom])[0].id, tags);
       toast("Objet « "+nom+" » ajouté","ok");
     }
+    // modification depuis la vue diagramme : le graphe garde son cadrage et ses positions
+    if(existing && viewMode==='diagram' && cy){ snapshotCyView(); cyAfterRender={ id:'n'+existing.id }; }
     resetObjetForm();
     refreshAll(); focus('o_nom');
   }catch(e){ toast(friendly(e),"err"); }
@@ -4313,20 +4329,20 @@ function openRelFicheFromDiagram(uid){
   const ed=el('editor'); if(ed) ed.scrollIntoView({behavior:'smooth', block:'start'});
   focus('r_nom');
 }
-// Avant de redessiner après la modification d'une relation : positions, zoom et filtres.
+// Avant de redessiner après la modification d'un objet ou d'une relation : positions, zoom et filtres.
 let cyKeepView=null;
 function snapshotCyView(){
   cyKeepPos={}; cy.nodes().forEach(n=>{ cyKeepPos[n.id()]={x:n.position('x'),y:n.position('y')}; });
   cyKeepView={ zoom:cy.zoom(), pan:{...cy.pan()},
     decoches:[...document.querySelectorAll('.cyfiltercols input:not(:checked)')].map(i=>[i.closest('[id]').id, JSON.stringify(i.dataset)]) };
 }
-function restoreCyView(edgeId){
+function restoreCyView(id){
   const off=new Set(cyKeepView.decoches.map(d=>d.join('|')));
   document.querySelectorAll('.cyfiltercols input').forEach(i=>{ if(off.has(i.closest('[id]').id+'|'+JSON.stringify(i.dataset))) i.checked=false; });
   applyCyFilters();
   cy.viewport({zoom:cyKeepView.zoom, pan:cyKeepView.pan});
-  const e=cy.getElementById(edgeId);
-  if(e.nonempty() && !e.hasClass('flt-hidden')) onCyEdgeSelected(e);
+  const e=cy.getElementById(id); // l'élément modifié reste sélectionné
+  if(e.nonempty() && !e.hasClass('flt-hidden')){ if(e.isEdge()) onCyEdgeSelected(e); else onCyNodeSelected(e); }
 }
 function clearCyFocus(){
   cySelectedNode = null; cySelectedEdge = null;
@@ -4415,6 +4431,7 @@ function openNewLinked(uid){
   fill('nl_cs',CARDS,'1'); fill('nl_cc',CARDS,'0..*');
   nlSensOptions(o.nom);
   el('nl_nom').value=''; el('nl_verbe').value='';
+  nlTags=[]; el('nl_tag').value=''; renderNlTags();
   el('nl_classe').value=o.classe||''; el('nl_domaine').value=o.domaine||''; el('nl_niveau').value=o.niveau||'';
   el('nlTitle').textContent='Nouvel objet lié à « '+o.nom+' »';
   updateNlPreview();
@@ -4439,6 +4456,7 @@ function createNewLinked(){
     const [sid,tid]= v('nl_sens')==='in' ? [newId,nlFrom.id] : [nlFrom.id,newId];
     run("INSERT INTO relation(verbe_id,type,source_id,cible_id,card_source,card_cible) VALUES (?,?,?,?,?,?)",
         [vid,v('nl_type'),sid,tid,v('nl_cs'),v('nl_cc')]);
+    setObjetTags(newId, mergeTagText(nlTags, v('nl_tag'))); // un tag tapé mais pas encore validé est pris aussi
   }catch(e){
     if(newId!=null){ try{ run("DELETE FROM objet WHERE id=?",[newId]); }catch(_){} } // pas d'objet orphelin si la relation échoue
     return toast(friendly(e),"err");
@@ -6670,6 +6688,16 @@ function wire(){
   el('nlOkBtn').onclick=createNewLinked;
   el('nlOverlay').addEventListener('click', e=>{ if(e.target===el('nlOverlay')) closeNewLinked(); });
   ['nl_nom','nl_verbe','nl_type','nl_cs','nl_cc','nl_sens'].forEach(id=>el(id).addEventListener('input',updateNlPreview));
+  el('nl_tag').addEventListener('keydown',e=>{
+    if(e.key!=='Enter' && e.key!==',') return;
+    e.preventDefault();
+    if(v('nl_tag').trim()) commitNlTagInput(); else if(e.key==='Enter') createNewLinked();
+  });
+  el('nl_tag').addEventListener('input',e=>{
+    const t=v('nl_tag'), choisi=(!e.inputType || e.inputType==='insertReplacementText') && allTags().includes(t);
+    if(t.includes(',') || choisi) commitNlTagInput();
+  });
+  el('nl_tags').addEventListener('click',e=>{ const b=e.target.closest('button[data-i]'); if(b){ nlTags.splice(+b.dataset.i,1); renderNlTags(); } });
   el('nl_nom').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); createNewLinked(); } });
   document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !el('nlOverlay').classList.contains('hidden')) closeNewLinked(); });
   el('cyDepth').addEventListener('change', ()=>{ if(cySelectedNode && cySelectedNode.inside()) onCyNodeSelected(cySelectedNode); });
