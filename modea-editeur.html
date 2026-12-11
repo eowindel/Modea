@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.26.0">
+<meta name="version" content="0.27.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -350,8 +350,11 @@
   #cyDetail .dsec{font-size:9.5px;font-weight:600;color:var(--muted);letter-spacing:.03em;text-transform:uppercase;margin:6px 0 1px}
   #cyDetail .dgroup summary{cursor:pointer;font-size:11px;padding:2px 0}
   #cyDetail .dcount{font-size:10px;color:var(--muted);margin-bottom:6px}
+  #cyDetail .dstatut{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  #cyDetail .dstatut span{font-size:10px;color:var(--muted);width:100%}
+  #cyDetail .dstatut button[aria-pressed="true"]{border-color:var(--accent-deep);background:var(--canvas);font-weight:700}
   #cyStats{position:absolute;right:10px;top:10px;font-family:var(--mono);font-size:10.5px;color:var(--muted);
-    background:rgba(255,255,255,.85);border-radius:6px;padding:3px 8px;border:1px solid var(--line)}
+    background:rgba(255,255,255,.85);border-radius:6px;padding:3px 8px;border:1px solid var(--line);white-space:pre-line;text-align:right}
 
   /* ---- Impact : graphe propriété↔objet (memes regles que #cyWrap, id dedies) ---- */
   #cyImpactWrap{position:relative;height:62vh;min-height:360px;border:1px solid var(--line);border-radius:8px;background:
@@ -518,6 +521,9 @@
             <li><b>Disposition</b> : force dirigée (par défaut, s'en sort bien avec beaucoup de nœuds), hiérarchique, concentrique, cercle, grille.</li>
             <li><b>Filtres</b> (repliables) par nature, domaine, niveau de détail, code discipline, tag et statut pour masquer une partie du graphe. Le code discipline est celui de la discipline de l'objet.</li>
             <li><b>Focus au clic</b> : clique un objet pour estomper tout sauf son voisinage (réglable en nombre de sauts) ; clique dans le vide pour réinitialiser.</li>
+            <li><b>Afficher le statut</b> (coché par défaut) : chaque objet porte la marque ✎ brouillon (contour en tirets), ✓ validé ou ✕ obsolète (estompé). Les relations obsolètes sont grisées et, quand les propriétés sont affichées, chacune porte la marque de son statut dans la liste Propriétés.</li>
+            <li><b>Mode revue</b> : estompe les objets validés ou obsolètes pour ne faire ressortir que les brouillons. Le compteur en haut à droite totalise les statuts des objets affichés.</li>
+            <li><b>Changer le statut</b> : sélectionne un ou plusieurs objets (Maj+clic, ou Maj+glisser pour un cadre) puis choisis le statut en haut du panneau de détail. Les objets ne bougent pas.</li>
             <li><b>Afficher les propriétés</b> : bascule chaque boîte entre nom seul (compact) et détail façon UML (nom, type, obligatoire ✱) — sans perdre la disposition en cours.</li>
             <li><b>Plein écran</b> pour explorer un gros modèle sur tout l'écran, avec tous les contrôles.</li>
             <li><b>PNG</b>/<b>SVG</b> pour exporter une image du graphe tel qu'affiché.</li>
@@ -1093,6 +1099,8 @@
           <button class="btn ghost sm" id="cyFit">Ajuster</button>
           <label class="check" style="margin:0"><input type="checkbox" id="cyShowProps"> afficher les propriétés</label>
           <label class="check" style="margin:0"><input type="checkbox" id="cyShowRel"> afficher les relations</label>
+          <label class="check" style="margin:0" title="Marque chaque objet : brouillon, validé ou obsolète"><input type="checkbox" id="cyShowStatus" checked> afficher le statut</label>
+          <label class="check" style="margin:0" title="Estompe les objets validés ou obsolètes : seuls les brouillons ressortent"><input type="checkbox" id="cyReview"> mode revue</label>
           <label class="check" style="margin:0" title="Montre les éléments du système externe (ex : ARIS) reliés aux objets par un lien externe"><input type="checkbox" id="cyShowExt"> afficher les liens externes</label>
           <label class="check" style="margin:0"><input type="checkbox" id="cyFocus" checked> focus au clic</label>
           <label style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted)" title="Jusqu'où s'allument les voisins de l'objet sélectionné">voisins
@@ -1159,7 +1167,7 @@
             <div id="cyFilterConfigList" style="margin-top:8px"></div>
           </div>
         </details>
-        <div class="legend" style="margin:0 0 8px">──▷ généralisation · ◆── composition · ◇── agrégation · ╌╌▸ association · ✱ obligatoire</div>
+        <div class="legend" style="margin:0 0 8px">──▷ généralisation · ◆── composition · ◇── agrégation · ╌╌▸ association · ✱ obligatoire · ✎ brouillon (contour en tirets) · ✓ validé · ✕ obsolète (estompé)</div>
         <div id="cyWrap">
           <div id="cy"></div>
           <div id="cyDetail" class="hidden"></div>
@@ -1272,10 +1280,16 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 14; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.26'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.27'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.27', date:'2026-12-11', items:[
+    "Diagramme : chaque objet affiche son statut, ✎ brouillon (contour en tirets), ✓ validé ou ✕ obsolète (estompé). Les relations obsolètes sont grisées, et les propriétés affichées portent la marque du statut qu'elles ont dans la liste Propriétés. La case « afficher le statut » permet de masquer ces marques.",
+    "Diagramme : nouveau « mode revue » qui estompe les objets validés ou obsolètes, pour voir ce qu'il reste à valider.",
+    "Diagramme : un compteur indique combien d'objets affichés sont validés, en brouillon ou obsolètes.",
+    "Diagramme : le statut se change depuis le panneau de détail, pour un objet ou pour tous les objets sélectionnés, sans que le diagramme bouge."
+  ]},
   { version:'v0.26', date:'2026-12-11', items:[
     "Diagramme : nouveau bouton « + Objet lié » dans le panneau de détail d'un objet. Il ouvre une petite fenêtre pour créer un nouvel objet et la relation qui le relie à l'objet choisi, en une seule fois : nom, sens, verbe, type de lien et cardinalités. La nature, le domaine et le niveau de détail sont préremplis avec ceux de l'objet de départ.",
     "Le nouvel objet apparaît à côté de son voisin et est sélectionné ; le reste du diagramme ne bouge pas. Si un objet porte déjà ce nom, la création est refusée."
@@ -3709,7 +3723,7 @@ function buildCyElements(){
   if(objs.some(o=>!objetTags.has(o.id))) cyTags.push(NO_TAG);
   domaineFill=domaineFills();
 
-  const props = exec(`SELECT a.objet_id,p.nom,p.type,p.multivalue,gp.nom AS grandeur,u.symbole AS unite,a.obligatoire
+  const props = exec(`SELECT a.objet_id,p.nom,p.type,p.multivalue,gp.nom AS grandeur,u.symbole AS unite,a.obligatoire,p.statut
                       FROM applicabilite a JOIN propriete p ON p.id=a.propriete_id
                       LEFT JOIN unite u ON u.id=p.unite_id
                       LEFT JOIN grandeur_physique gp ON gp.id=u.grandeur_id
@@ -3721,20 +3735,22 @@ function buildCyElements(){
     .forEach(l=>{ (cyLiensByObj[l.objet_id]=cyLiensByObj[l.objet_id]||[]).push(l); });
   cyCorrByObj = correspondancesByObjet();
 
-  const rels = exec(`SELECT r.id,r.type,vb.nom,r.source_id,r.cible_id,r.card_source,r.card_cible
+  const rels = exec(`SELECT r.id,r.type,vb.nom,r.source_id,r.cible_id,r.card_source,r.card_cible,r.statut
                      FROM relation r LEFT JOIN verbe_relation vb ON vb.id=r.verbe_id`);
 
   const nodes = objs.map(o=>{
     const nomAffiche = decorateNodeLabel(o.nom, o.classe, o.domaine);
     const labelFull = buildCyNodeLabel(nomAffiche, byObj[o.id]||[]);
-    return { data:{ id:'n'+o.id, uid:o.uid, nom:o.nom, label:nomAffiche, labelCompact:nomAffiche, labelFull,
+    // variantes « avec statut » : le nom et chaque propriété précédés de leur marque
+    const labelFullSt = buildCyNodeLabel(nomAffiche, byObj[o.id]||[], true);
+    return { data:{ id:'n'+o.id, uid:o.uid, nom:o.nom, label:nomAffiche, labelCompact:nomAffiche, labelFull, labelFullSt,
              classe:o.classe, domaine:o.domaine, niveau:o.niveau, tags:objetTags.get(o.id)||[NO_TAG], statut:o.statut, discCode:o.disc_code||'', discNom:o.disc_nom||'',
              definition:o.definition||'', color:natureColor[o.classe], fill:domaineFill[o.domaine]||NO_DOMAIN_FILL },
       classes:'obj' };
   });
   const edges = rels.map(r=>({
     data:{ id:'e'+r.id, source:'n'+r.source_id, target:'n'+r.cible_id, type:r.type, label:r.nom||'',
-           cs:r.card_source, cc:r.card_cible, ...(r.source_id===r.cible_id ? {loopDist:40} : {}) },
+           cs:r.card_source, cc:r.card_cible, statut:r.statut, ...(r.source_id===r.cible_id ? {loopDist:40} : {}) },
     classes:'rel-'+r.type
   }));
   return { nodes, edges };
@@ -3769,21 +3785,57 @@ function buildCyImpactElements(){
   return { nodes, edges };
 }
 const CY_MAX_PROPS_IN_NODE = 20;
-function buildCyNodeLabel(nom, props){
+const STATUT_MARKS = {brouillon:'✎', valide:'✓', obsolete:'✕'};
+function statutMark(statut, texte){ return (STATUT_MARKS[statut]?STATUT_MARKS[statut]+' ':'')+texte; }
+function buildCyNodeLabel(nom, props, marques){
   if(!props.length) return nom;
   const lines = props.slice(0,CY_MAX_PROPS_IN_NODE).map(p=>{
     const t = p.type==='grandeur' ? (p.grandeur+'('+p.unite+')') : p.type;
-    return '+'+t+(p.multivalue?'[]':'')+' '+p.nom+(p.obligatoire?' ✱':'');
+    const ligne = '+'+t+(p.multivalue?'[]':'')+' '+p.nom+(p.obligatoire?' ✱':'');
+    return marques ? statutMark(p.statut, ligne) : ligne;
   });
   if(props.length>CY_MAX_PROPS_IN_NODE) lines.push('… et '+(props.length-CY_MAX_PROPS_IN_NODE)+' de plus');
   const width = Math.max(nom.length, ...lines.map(l=>l.length), 10);
   return nom+'\n'+'─'.repeat(width)+'\n'+lines.join('\n');
 }
+function cyNodeLabel(n, full, marques){
+  if(!marques) return full ? n.data('labelFull') : n.data('labelCompact');
+  return statutMark(n.data('statut'), full ? n.data('labelFullSt') : n.data('labelCompact'));
+}
 function applyCyLabelMode(){
   if(!cy) return;
-  const full = el('cyShowProps').checked;
-  cy.batch(()=>{ cy.nodes('.obj').forEach(n=>n.data('label', full ? n.data('labelFull') : n.data('labelCompact'))); });
+  const full = el('cyShowProps').checked, marques = el('cyShowStatus').checked;
+  cy.batch(()=>{ cy.nodes('.obj').forEach(n=>n.data('label', cyNodeLabel(n, full, marques))); });
   cySetLoopSizes(cy);
+}
+// Marques de statut (case « afficher le statut ») et mode revue (v0.27). Des classes à part de
+// « dim » : le focus au clic retire « dim » partout.
+function applyCyStatusMode(){
+  if(!cy) return;
+  const marques = el('cyShowStatus').checked, revue = el('cyReview').checked;
+  cy.batch(()=>{
+    cy.elements('.obj, edge').not('.lien-ext').forEach(e=>{
+      Object.keys(STATUT_MARKS).forEach(s=>e.toggleClass('st-'+s, marques && e.data('statut')===s));
+    });
+    cy.nodes('.obj').forEach(n=>n.toggleClass('revue-fade', revue && n.data('statut')!=='brouillon'));
+    cy.edges().not('.lien-ext').forEach(e=>e.toggleClass('revue-fade', revue && e.data('statut')!=='brouillon'
+      && e.source().data('statut')!=='brouillon' && e.target().data('statut')!=='brouillon'));
+  });
+  applyCyLabelMode();
+}
+// Change le statut d'objets depuis le panneau du diagramme, sans le redessiner (positions,
+// zoom et sélection conservés).
+function setCyStatus(nodes, statut){
+  const aChanger = nodes.filter(n=>n.data('statut')!==statut);
+  if(!aChanger.length) return;
+  try{
+    aChanger.forEach(n=>{ run("UPDATE objet SET statut=? WHERE id=?",[statut,+n.id().slice(1)]); n.data('statut',statut); });
+  }catch(e){ toast(friendly(e),"err"); }
+  applyCyStatusMode();
+  applyCyFilters(); // le filtre par statut peut masquer les objets modifiés
+  renderCyDetail();
+  renderMgObjets();
+  toast((aChanger.length>1 ? aChanger.length+' objets passés' : '« '+aChanger[0].data('nom')+' » passé')+' en « '+STATUT_LABELS[statut]+' »',"ok");
 }
 // la boucle part du centre de la boîte : elle doit dépasser la demi-hauteur pour se voir
 // (recalculé quand les propriétés sont affichées/masquées, ce qui change la hauteur)
@@ -3831,6 +3883,12 @@ function cyStyle(isLarge){
         'text-valign':'center', 'text-halign':'center' } },
     { selector:'edge.lien-ext', style:{ 'width':1.3, 'line-style':'dotted', 'line-color':'#C77700',
         'curve-style':'straight', 'target-arrow-shape':'none', 'source-arrow-shape':'none' } },
+    // statut (v0.27) : après les règles des objets et des relations, avant « .dim » (focus au clic)
+    { selector:'node.obj.st-brouillon', style:{ 'border-style':'dashed' } },
+    { selector:'node.obj.st-obsolete', style:{ 'opacity':0.45 } },
+    { selector:'edge.st-obsolete', style:{ 'opacity':0.3, 'line-color':'#AAB4BC',
+        'target-arrow-color':'#AAB4BC', 'source-arrow-color':'#AAB4BC' } },
+    { selector:'.revue-fade', style:{ 'opacity':0.15 } },
     { selector:'.dim', style:{ 'opacity':0.08 } },
     { selector:'.flt-hidden', style:{ 'display':'none' } }
   ];
@@ -3916,7 +3974,7 @@ async function renderDiagram(){
   });
   let cyDetailTimer=null; // regroupe les select/unselect d'un cadre de sélection en un seul rendu
   cy.on('select unselect', 'node.obj', ()=>{ clearTimeout(cyDetailTimer); cyDetailTimer=setTimeout(renderCyDetail,0); });
-  applyCyLabelMode();
+  applyCyStatusMode(); // pose aussi les libellés
   applyCyRelLabelMode();
 
   renderCyLegendFilters();
@@ -3974,7 +4032,11 @@ function updateCyStats(){
   if(!cy) return;
   const total=cy.nodes('.obj').length;
   const visible=cy.nodes('.obj').filter(x=>!x.hasClass('flt-hidden')).length;
-  el('cyStats').textContent = visible+' / '+total+' nœuds affichés';
+  const parStatut={};
+  cy.nodes('.obj').forEach(n=>{ if(!n.hasClass('flt-hidden')) parStatut[n.data('statut')]=(parStatut[n.data('statut')]||0)+1; });
+  const compte=(s,un,plusieurs)=>STATUT_MARKS[s]+' '+(parStatut[s]||0)+' '+((parStatut[s]||0)>1?plusieurs:un);
+  el('cyStats').textContent = visible+' / '+total+' nœuds affichés\n'
+    + [compte('valide','validé','validés'), compte('brouillon','brouillon','brouillons'), compte('obsolete','obsolète','obsolètes')].join(' · ');
 }
 function renderCyLegendFilters(){
   const hostN=el('cyFilterNature'); hostN.innerHTML='';
@@ -4232,7 +4294,11 @@ function renderCyDetail(){
   if(!nodes.length){ host.classList.add('hidden'); host.innerHTML=''; return; }
   nodes.sort((a,b)=>a.data('nom').localeCompare(b.data('nom')));
   host.classList.remove('hidden');
+  const commun = nodes.every(n=>n.data('statut')===nodes[0].data('statut')) ? nodes[0].data('statut') : null;
   host.innerHTML = (nodes.length>1 ? `<div class="dcount">${nodes.length} objets sélectionnés</div>` : '')
+    + `<div class="dstatut" role="group" aria-label="Changer le statut"><span>${nodes.length>1?'Marquer les '+nodes.length:'Statut'}</span>`
+    + Object.keys(STATUT_LABELS).map(s=>`<button type="button" class="btn xs ghost" data-set-statut="${s}" aria-pressed="${s===commun}">${STATUT_MARKS[s]} ${STATUT_LABELS[s]}</button>`).join('')
+    + `</div>`
     + nodes.map(n=>buildNodeDetailHtml(n,true)).join('');
 }
 // Nouvel objet créé depuis un objet du diagramme, avec sa relation (v0.26).
@@ -4379,7 +4445,7 @@ function renderStaticDiagramHtml(o){
       <div><span class="flab">Domaine</span><div id="filterDomaine"></div></div>
     </div>
   </details>
-  <div id="legend">──▷ généralisation · ◆── composition · ◇── agrégation · ╌╌▸ association · ✱ obligatoire</div>
+  <div id="legend">──▷ généralisation · ◆── composition · ◇── agrégation · ╌╌▸ association · ✱ obligatoire${o.statusOn?' · ✎ brouillon (contour en tirets) · ✓ validé · ✕ obsolète (estompé)':''}</div>
   <div id="wrap">
     <div id="cy"></div>
     <div id="detail" class="hidden"></div>
@@ -4498,10 +4564,17 @@ function buildDiagramHtmlExport(){
   const visibleNodes = cy.nodes('.obj').filter(n=>!n.hasClass('flt-hidden'));
   const visibleEdges = cy.edges().not('.lien-ext').filter(e=>!e.hasClass('flt-hidden'));
   const isLarge = visibleNodes.length>CY_LARGE_GRAPH_THRESHOLD;
-  const cleanClasses = ele => ele.classes().filter(c=>c!=='dim'&&c!=='flt-hidden').join(' '); // pas l'etat transitoire d'un focus en cours
+  const cleanClasses = ele => ele.classes().filter(c=>c!=='dim'&&c!=='flt-hidden'&&c!=='revue-fade').join(' '); // pas l'etat transitoire d'un focus en cours
+  const statusOn = el('cyShowStatus').checked;
+  const nodeData = n => {
+    const d={...n.data()};
+    if(statusOn){ d.labelCompact=cyNodeLabel(n,false,true); d.labelFull=cyNodeLabel(n,true,true); }
+    delete d.labelFullSt;
+    return d;
+  };
 
   const elements = [
-    ...visibleNodes.map(n=>({ data:{...n.data()}, position:n.position(), classes:cleanClasses(n) })),
+    ...visibleNodes.map(n=>({ data:nodeData(n), position:n.position(), classes:cleanClasses(n) })),
     ...visibleEdges.map(e=>({ data:{...e.data()}, classes:cleanClasses(e) }))
   ];
   const details = {};
@@ -4528,6 +4601,7 @@ function buildDiagramHtmlExport(){
     isLarge,
     propsOn: el('cyShowProps').checked,
     relsOn: el('cyShowRel').checked,
+    statusOn,
     depth: Math.max(1, +v('cyDepth')||1)
   });
 }
@@ -6497,6 +6571,12 @@ function wire(){
   el('cyDetail').addEventListener('click', e=>{
     const b=e.target.closest('button[data-edit-uid]'); if(b) openObjetFicheFromDiagram(b.dataset.editUid);
     const nb=e.target.closest('button[data-newlink-uid]'); if(nb) openNewLinked(nb.dataset.newlinkUid);
+    const st=e.target.closest('button[data-set-statut]');
+    if(st && cy){ // les mêmes objets que ceux listés dans le panneau
+      let nodes=cy.nodes('.obj:selected').toArray();
+      if(!nodes.length && cySelectedNode && cySelectedNode.inside()) nodes=[cySelectedNode];
+      setCyStatus(nodes, st.dataset.setStatut);
+    }
   });
   el('nlCloseBtn').onclick=el('nlCancelBtn').onclick=closeNewLinked;
   el('nlOkBtn').onclick=createNewLinked;
@@ -6507,6 +6587,8 @@ function wire(){
   el('cyDepth').addEventListener('change', ()=>{ if(cySelectedNode && cySelectedNode.inside()) onCyNodeSelected(cySelectedNode); });
   el('cyShowProps').addEventListener('change', applyCyLabelMode);
   el('cyShowRel').addEventListener('change', applyCyRelLabelMode);
+  el('cyShowStatus').addEventListener('change', applyCyStatusMode);
+  el('cyReview').addEventListener('change', applyCyStatusMode);
   el('cyShowExt').addEventListener('change', applyCyExternalLinks);
   // Manuel utilisateur
   el('btnHelp').onclick=openHelp;
