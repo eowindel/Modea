@@ -8,7 +8,7 @@
 <meta name="description" content="Éditeur de modélisation de domaine : objets, propriétés et relations, diagramme et analyse d'impact, exports RDF/OWL.">
 <meta name="author" content="casarou">
 <!-- version : à garder alignée sur APP_VERSION (sans le « v », format x.y.z) -->
-<meta name="version" content="0.27.0">
+<meta name="version" content="0.28.0">
 <meta name="portal:repo" content="eowindel/Modea">
 <meta name="portal:category" content="Ingénierie">
 <meta name="portal:tags" content="modélisation de domaine, graphe, métamodèle, sqlite, rdf">
@@ -521,6 +521,7 @@
             <li><b>Disposition</b> : force dirigée (par défaut, s'en sort bien avec beaucoup de nœuds), hiérarchique, concentrique, cercle, grille.</li>
             <li><b>Filtres</b> (repliables) par nature, domaine, niveau de détail, code discipline, tag et statut pour masquer une partie du graphe. Le code discipline est celui de la discipline de l'objet.</li>
             <li><b>Focus au clic</b> : clique un objet pour estomper tout sauf son voisinage (réglable en nombre de sauts) ; clique dans le vide pour réinitialiser.</li>
+            <li><b>Cliquer une relation</b> affiche sa fiche (sens, type, verbe, cardinalités, statut) : le statut s'y change directement et <b>Modifier</b> l'ouvre dans le formulaire. Après la mise à jour, les objets ne bougent pas.</li>
             <li><b>Afficher le statut</b> (coché par défaut) : chaque objet porte la marque ✎ brouillon (contour en tirets), ✓ validé ou ✕ obsolète (estompé). Les relations obsolètes sont grisées et, quand les propriétés sont affichées, chacune porte la marque de son statut dans la liste Propriétés.</li>
             <li><b>Mode revue</b> : estompe les objets validés ou obsolètes pour ne faire ressortir que les brouillons. Le compteur en haut à droite totalise les statuts des objets affichés.</li>
             <li><b>Changer le statut</b> : sélectionne un ou plusieurs objets (Maj+clic, ou Maj+glisser pour un cadre) puis choisis le statut en haut du panneau de détail. Les objets ne bougent pas.</li>
@@ -1280,10 +1281,15 @@ const relGlyph = t => REL_GLYPHS[t] || REL_GLYPHS.association;
 const CARDS = ['0..1','1','0..*','1..*'];
 
 const SCHEMA_VERSION = 14; // à incrémenter ici ET dans metamodele.sql à chaque migration
-const APP_VERSION = 'v0.27'; // à incrémenter à chaque commit taggé
+const APP_VERSION = 'v0.28'; // à incrémenter à chaque commit taggé
 // Historique des nouveautés affiché au clic sur le badge de version (plus récent en premier) ;
 // à compléter à chaque nouvelle version, en même temps que APP_VERSION et le tag git.
 const CHANGELOG = [
+  { version:'v0.28', date:'2026-12-11', items:[
+    "Diagramme : un clic sur une relation affiche sa fiche (sens, type, verbe, cardinalités, statut). Le statut s'y change directement et le bouton « Modifier » ouvre la relation dans le formulaire.",
+    "Après la mise à jour d'une relation, le diagramme garde la place des objets, le zoom et les filtres.",
+    "Correction : après « + Objet lié », certaines relations et leur objet de départ n'apparaissaient plus dans le diagramme."
+  ]},
   { version:'v0.27', date:'2026-12-11', items:[
     "Diagramme : chaque objet affiche son statut, ✎ brouillon (contour en tirets), ✓ validé ou ✕ obsolète (estompé). Les relations obsolètes sont grisées, et les propriétés affichées portent la marque du statut qu'elles ont dans la liste Propriétés. La case « afficher le statut » permet de masquer ces marques.",
     "Diagramme : nouveau « mode revue » qui estompe les objets validés ou obsolètes, pour voir ce qu'il reste à valider.",
@@ -2939,6 +2945,8 @@ function addRel(){
           [vid,v('r_type'),sid,tid,v('r_cs'),v('r_cc'),tech]);
       toast("Relation ajoutée","ok");
     }
+    // modification depuis la vue diagramme : le graphe garde son cadrage et ses positions
+    if(relEditId!=null && viewMode==='diagram' && cy){ snapshotCyView(); cyAfterRender={ id:'e'+relEditId }; }
     resetRelForm(); refreshAll(); focus('r_src');
   }catch(e){ toast(friendly(e),"err"); }
 }
@@ -3735,7 +3743,7 @@ function buildCyElements(){
     .forEach(l=>{ (cyLiensByObj[l.objet_id]=cyLiensByObj[l.objet_id]||[]).push(l); });
   cyCorrByObj = correspondancesByObjet();
 
-  const rels = exec(`SELECT r.id,r.type,vb.nom,r.source_id,r.cible_id,r.card_source,r.card_cible,r.statut
+  const rels = exec(`SELECT r.id,r.type,vb.nom,r.source_id,r.cible_id,r.card_source,r.card_cible,r.statut,r.uid
                      FROM relation r LEFT JOIN verbe_relation vb ON vb.id=r.verbe_id`);
 
   const nodes = objs.map(o=>{
@@ -3750,7 +3758,7 @@ function buildCyElements(){
   });
   const edges = rels.map(r=>({
     data:{ id:'e'+r.id, source:'n'+r.source_id, target:'n'+r.cible_id, type:r.type, label:r.nom||'',
-           cs:r.card_source, cc:r.card_cible, statut:r.statut, ...(r.source_id===r.cible_id ? {loopDist:40} : {}) },
+           cs:r.card_source, cc:r.card_cible, statut:r.statut, uid:r.uid, ...(r.source_id===r.cible_id ? {loopDist:40} : {}) },
     classes:'rel-'+r.type
   }));
   return { nodes, edges };
@@ -3888,6 +3896,8 @@ function cyStyle(isLarge){
     { selector:'node.obj.st-obsolete', style:{ 'opacity':0.45 } },
     { selector:'edge.st-obsolete', style:{ 'opacity':0.3, 'line-color':'#AAB4BC',
         'target-arrow-color':'#AAB4BC', 'source-arrow-color':'#AAB4BC' } },
+    { selector:'edge:selected', style:{ 'width':4, 'opacity':1, 'line-color':'#2A78D6',
+        'target-arrow-color':'#2A78D6', 'source-arrow-color':'#2A78D6' } },
     { selector:'.revue-fade', style:{ 'opacity':0.15 } },
     { selector:'.dim', style:{ 'opacity':0.08 } },
     { selector:'.flt-hidden', style:{ 'display':'none' } }
@@ -3947,14 +3957,16 @@ async function renderDiagram(){
 
   const elements = buildCyElements();
   if(cy) cy.destroy();
-  cySelectedNode = null; el('cyDetail').classList.add('hidden');
+  cySelectedNode = null; cySelectedEdge = null; el('cyDetail').classList.add('hidden');
   el('cy').innerHTML=''; // Cytoscape n'efface pas le conteneur lui-meme, il ajoute juste ses canevas
   const cyIsLarge = elements.nodes.length>CY_LARGE_GRAPH_THRESHOLD;
   cy = cytoscape({
     container: el('cy'),
     elements: [...elements.nodes, ...elements.edges],
     style: cyStyle(cyIsLarge),
-    layout: cyKeepPos ? { name:'preset', positions:n=>cyKeepPos[n.id()], fit:false }
+    // positions à conserver : posées après coup. La mise en page « preset » de Cytoscape 3.34 laissait
+    // des relations (et leur nœud source) non dessinées.
+    layout: cyKeepPos ? { name:'grid', fit:false }
                       : { name: resolveCyLayout('cyLayout', elements.nodes.length, cyLayoutAuto), animate:false, padding:36 },
     // gros graphe : aretes/etiquettes masquees pendant le pan/zoom (redessinees a l'arret) +
     // rendu en texture pendant l'interaction + pixelRatio reduit — recommandations officielles
@@ -3962,10 +3974,16 @@ async function renderDiagram(){
     hideEdgesOnViewport: cyIsLarge, hideLabelsOnViewport: cyIsLarge,
     textureOnViewport: cyIsLarge, pixelRatio: cyIsLarge?1:'auto'
   });
+  if(cyKeepPos) cy.batch(()=>{ cy.nodes().forEach(n=>{ if(cyKeepPos[n.id()]) n.position({...cyKeepPos[n.id()]}); }); });
   cy.on('tap', 'node.obj', evt=>{
     const oe=evt.originalEvent;
     if(oe && (oe.shiftKey||oe.ctrlKey||oe.metaKey)) return; // sélection multiple : le panneau suit la sélection, sans focus
     onCyNodeSelected(evt.target);
+  });
+  cy.on('tap', 'edge', evt=>{
+    const oe=evt.originalEvent;
+    if(evt.target.hasClass('lien-ext') || (oe && (oe.shiftKey||oe.ctrlKey||oe.metaKey))) return;
+    onCyEdgeSelected(evt.target);
   });
   cy.on('tap', evt=>{ if(evt.target===cy) clearCyFocus(); });
   cy.on('tap', 'node.ext', evt=>{
@@ -3973,7 +3991,7 @@ async function renderDiagram(){
     if(u) window.open(u,'_blank','noopener,noreferrer'); else toast("Lien externe : "+iri,"ok");
   });
   let cyDetailTimer=null; // regroupe les select/unselect d'un cadre de sélection en un seul rendu
-  cy.on('select unselect', 'node.obj', ()=>{ clearTimeout(cyDetailTimer); cyDetailTimer=setTimeout(renderCyDetail,0); });
+  cy.on('select unselect', 'node.obj, edge', ()=>{ clearTimeout(cyDetailTimer); cyDetailTimer=setTimeout(renderCyDetail,0); });
   applyCyStatusMode(); // pose aussi les libellés
   applyCyRelLabelMode();
 
@@ -3984,7 +4002,8 @@ async function renderDiagram(){
   fillCySearch();
   applyCyExternalLinks();
   updateCyStats();
-  if(cyKeepPos && cyAfterRender){
+  if(cyKeepPos && cyKeepView && cyAfterRender) restoreCyView(cyAfterRender.id);
+  else if(cyKeepPos && cyAfterRender){
     const nn=cy.getElementById(cyAfterRender.id), voisin=cy.getElementById(cyAfterRender.near);
     if(nn.nonempty() && voisin.nonempty()){
       const k=voisin.neighborhood('node.obj').length-1; // rang du nouveau nœud autour de son voisin
@@ -3994,7 +4013,7 @@ async function renderDiagram(){
       onCyNodeSelected(nn);
     }
   }
-  cyKeepPos=null; cyAfterRender=null;
+  cyKeepPos=null; cyAfterRender=null; cyKeepView=null;
 }
 // Liens externes (issue #39) : un nœud par IRI, relié par un trait pointillé aux objets qu'il vise.
 // Ajoutés/retirés à la demande (case « afficher les liens externes ») : ils ne font partie ni des
@@ -4231,9 +4250,9 @@ function doCySearch(){
   cy.animate({ center:{eles:node}, zoom:1.4 }, {duration:300});
   onCyNodeSelected(node);
 }
-let cySelectedNode=null;
+let cySelectedNode=null, cySelectedEdge=null;
 function onCyNodeSelected(node){
-  cySelectedNode = node;
+  cySelectedNode = node; cySelectedEdge = null;
   if(!node.selected()){ cy.elements(':selected').unselect(); node.select(); } // le panneau suit la sélection
   renderCyDetail();
   if(!el('cyFocus').checked) return;
@@ -4247,8 +4266,70 @@ function onCyNodeSelected(node){
     acc.edges().addClass('show-label');
   });
 }
+// Clic sur une relation (v0.28) : sa fiche remplace celle des objets.
+function onCyEdgeSelected(edge){
+  cySelectedNode = null; cySelectedEdge = edge;
+  cy.elements(':selected').not(edge).unselect(); edge.select();
+  renderCyDetail();
+  if(!el('cyFocus').checked) return;
+  const acc = edge.union(edge.connectedNodes());
+  cy.batch(()=>{
+    cy.elements().addClass('dim');
+    acc.removeClass('dim');
+    cy.edges().removeClass('show-label');
+    edge.addClass('show-label');
+  });
+}
+function buildRelDetailHtml(edge){
+  const r=exec(`SELECT s.nom src,c.nom tgt,vb.nom verbe,r.type,r.card_source cs,r.card_cible cc,r.role_source rs,r.role_cible rc,r.nom_technique tech,r.statut,r.uid
+                FROM relation r JOIN objet s ON s.id=r.source_id JOIN objet c ON c.id=r.cible_id
+                LEFT JOIN verbe_relation vb ON vb.id=r.verbe_id WHERE r.id=?`,[+edge.id().slice(1)])[0];
+  if(!r) return '';
+  const ligne=(lib,val)=>val?`<div class="dprop"><span>${lib}</span><span>${esc(val)}</span></div>`:'';
+  return `<div class="dstatut" role="group" aria-label="Changer le statut de la relation"><span>Statut de la relation</span>`
+    + Object.keys(STATUT_LABELS).map(s=>`<button type="button" class="btn xs ghost" data-set-rel-statut="${s}" aria-pressed="${s===r.statut}">${STATUT_MARKS[s]} ${STATUT_LABELS[s]}</button>`).join('')
+    + `</div><div class="dfiche">
+    <div class="dhead"><span class="dname">${esc(r.src)} → ${esc(r.tgt)}</span>
+      <button type="button" class="btn ghost sm" style="flex:none" data-edit-rel-uid="${esc(r.uid)}" title="Ouvrir cette relation dans le formulaire de modification">Modifier</button></div>
+    <div class="dmeta">${esc(relGlyph(r.type).lib)} · ${esc(STATUT_LABELS[r.statut]||r.statut)}</div>`
+    + ligne('Verbe',r.verbe) + ligne('Source',r.src+' ['+r.cs+']') + ligne('Cible',r.tgt+' ['+r.cc+']')
+    + ligne('Rôle source',r.rs) + ligne('Rôle cible',r.rc) + ligne('Nom technique',r.tech)
+    + `</div>`;
+}
+function setCyRelStatus(edge, statut){
+  if(edge.data('statut')===statut) return;
+  try{ run("UPDATE relation SET statut=? WHERE id=?",[statut,+edge.id().slice(1)]); }
+  catch(e){ return toast(friendly(e),"err"); }
+  edge.data('statut',statut);
+  applyCyStatusMode();
+  renderCyDetail();
+  renderMgRels();
+  toast('Relation passée en « '+STATUT_LABELS[statut]+' »',"ok");
+}
+function openRelFicheFromDiagram(uid){
+  const r=exec("SELECT id FROM relation WHERE uid=?",[uid])[0];
+  if(!r) return toast("Cette relation n'existe plus","err");
+  editRelRow(r.id);
+  const ed=el('editor'); if(ed) ed.scrollIntoView({behavior:'smooth', block:'start'});
+  focus('r_nom');
+}
+// Avant de redessiner après la modification d'une relation : positions, zoom et filtres.
+let cyKeepView=null;
+function snapshotCyView(){
+  cyKeepPos={}; cy.nodes().forEach(n=>{ cyKeepPos[n.id()]={x:n.position('x'),y:n.position('y')}; });
+  cyKeepView={ zoom:cy.zoom(), pan:{...cy.pan()},
+    decoches:[...document.querySelectorAll('.cyfiltercols input:not(:checked)')].map(i=>[i.closest('[id]').id, JSON.stringify(i.dataset)]) };
+}
+function restoreCyView(edgeId){
+  const off=new Set(cyKeepView.decoches.map(d=>d.join('|')));
+  document.querySelectorAll('.cyfiltercols input').forEach(i=>{ if(off.has(i.closest('[id]').id+'|'+JSON.stringify(i.dataset))) i.checked=false; });
+  applyCyFilters();
+  cy.viewport({zoom:cyKeepView.zoom, pan:cyKeepView.pan});
+  const e=cy.getElementById(edgeId);
+  if(e.nonempty() && !e.hasClass('flt-hidden')) onCyEdgeSelected(e);
+}
 function clearCyFocus(){
-  cySelectedNode = null;
+  cySelectedNode = null; cySelectedEdge = null;
   if(!cy) return;
   cy.elements(':selected').unselect(); renderCyDetail();
   cy.batch(()=>{ cy.elements().removeClass('dim'); cy.edges().removeClass('show-label'); });
@@ -4290,6 +4371,10 @@ function buildNodeDetailHtml(node, withEdit){
 function renderCyDetail(){
   const host=el('cyDetail');
   let nodes = cy ? cy.nodes('.obj:selected').toArray() : [];
+  // objets sélectionnés d'abord, sinon la relation cliquée, sinon le dernier objet
+  if(!nodes.length && cySelectedEdge && cySelectedEdge.inside() && cySelectedEdge.selected()){
+    host.classList.remove('hidden'); host.innerHTML=buildRelDetailHtml(cySelectedEdge); return;
+  }
   if(!nodes.length && cySelectedNode && cySelectedNode.inside()) nodes=[cySelectedNode];
   if(!nodes.length){ host.classList.add('hidden'); host.innerHTML=''; return; }
   nodes.sort((a,b)=>a.data('nom').localeCompare(b.data('nom')));
@@ -6571,6 +6656,9 @@ function wire(){
   el('cyDetail').addEventListener('click', e=>{
     const b=e.target.closest('button[data-edit-uid]'); if(b) openObjetFicheFromDiagram(b.dataset.editUid);
     const nb=e.target.closest('button[data-newlink-uid]'); if(nb) openNewLinked(nb.dataset.newlinkUid);
+    const er=e.target.closest('button[data-edit-rel-uid]'); if(er) openRelFicheFromDiagram(er.dataset.editRelUid);
+    const sr=e.target.closest('button[data-set-rel-statut]');
+    if(sr && cySelectedEdge && cySelectedEdge.inside()) setCyRelStatus(cySelectedEdge, sr.dataset.setRelStatut);
     const st=e.target.closest('button[data-set-statut]');
     if(st && cy){ // les mêmes objets que ceux listés dans le panneau
       let nodes=cy.nodes('.obj:selected').toArray();
